@@ -84,9 +84,20 @@ jobs:
       - name: Publish checked image
         if: env.PUBLISH == 'true'
         run: |
-          docker push "$IMAGE"
+          # GHCR can leave a new package with an untagged child manifest
+          # and deny the first index push. Retry only the checked local image.
+          push_image() {
+            local delay
+            for delay in 5 15 30; do
+              if docker push "$1"; then return 0; fi
+              echo "::warning::Push of $1 failed; retrying in ${delay}s"
+              sleep "$delay"
+            done
+            docker push "$1"
+          }
+          push_image "$IMAGE"
           if [[ $GITHUB_REF == refs/heads/rewrite ]]; then
             alias="${IMAGE%:*}:rewrite"
             docker tag "$IMAGE" "$alias"
-            docker push "$alias"
+            push_image "$alias"
           fi

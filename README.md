@@ -232,7 +232,7 @@ permissions:
   packages: write
 jobs:
   image:
-    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.1
+    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.2
     # with:
     #   allow-push: true  # 仅 pusher，真的投递一条；必须使用隔离测试目标
     # secrets:
@@ -240,6 +240,8 @@ jobs:
 ```
 
 可选 `fixture` 是 JSON 字符串，如 `{"config":{},"instance_config":{},"ids":["cold-id"]}`。密钥只用测试值。工具必须实际成功调用该角色；空时间线要给出样例 ID，真实 pusher 要显式授权。构建并运行一致性工具后才会推送。仅 `rewrite` 分支和 `v*` 标签的 push 发布，`publish: false` 可禁用。`rewrite` 推送同一镜像的 `:sha-<提交前 7 位>` 和 `:rewrite` 两个标签，构建参数 `PLUGIN_VERSION` 为 `0.0.0+rewrite.g<提交前 7 位>`。`v1.2.3` 对应 `ghcr.io/<调用方组织小写>/<仓库名小写>:1.2.3`，适用于 Pushikoo 和 EvATive7Cloud；首次发布后按需在包设置中改为公开。
+
+首次推送 GHCR 时偶尔会在镜像层上传后返回 `denied`，只留下没有 tag 的子清单。从 workflow v0.1.2 起，失败时分别等待 5、15、30 秒重推同一本地镜像，不重新调用插件或重复投递。仍失败则任务报错。先查 job 日志是否有 `Packages: write`、包的 Manage Actions access 是否允许调用仓库写入以及源仓库是否关联正确。使用旧版本时可重跑失败的 image job。不要因为一次瞬时错误扩大组织权限。
 
 ## SDK 维护
 
