@@ -6,6 +6,14 @@ on:
         description: Exercise pusher delivery against a test destination
         type: boolean
         default: false
+      test-compose:
+        description: Repository-relative Compose file for mock services on pushikoo-test
+        type: string
+        default: ''
+      fixture-file:
+        description: Repository-relative JSON fixture (exclusive with the fixture secret)
+        type: string
+        default: ''
       publish:
         description: Publish after passing conformance (rewrite branch or v* tag pushes)
         type: boolean
@@ -56,24 +64,72 @@ jobs:
       - name: Run protocol checks
         env:
           ALLOW_PUSH: ${{ inputs.allow-push }}
+          TEST_COMPOSE: ${{ inputs.test-compose }}
+          FIXTURE_FILE: ${{ inputs.fixture-file }}
           FIXTURE: ${{ secrets.fixture }}
         run: |
           set -euo pipefail
-          docker network create checks
-          trap 'docker rm -f plugin >/dev/null 2>&1 || true; docker network rm checks; rm -f "$RUNNER_TEMP/fixture.json"' EXIT
+          repo_file() {
+            local file
+            file=$(realpath -e -- "$1") || return 1
+            if [[ $1 == /* || $file != "$GITHUB_WORKSPACE/"* || ! -f $file ]]; then
+              echo '::error::Expected a file inside the caller repository' >&2
+              return 1
+            fi
+            git --literal-pathspecs ls-files --error-unmatch -- "${file#"$GITHUB_WORKSPACE/"}" >/dev/null || return 1
+            printf '%s' "$file"
+          }
+          if [[ -n $FIXTURE_FILE && -n $FIXTURE ]]; then
+            echo '::error::Use either fixture-file or the fixture secret, not both'
+            exit 1
+          fi
+          compose=()
+          if [[ -n $TEST_COMPOSE ]]; then
+            compose_file=$(repo_file "$TEST_COMPOSE")
+            compose=(docker compose -f "$compose_file")
+          fi
+          if [[ -n $FIXTURE_FILE ]]; then
+            fixture_source=$(repo_file "$FIXTURE_FILE")
+          fi
+
+          network=pushikoo-test
+          docker network create "$network"
+          fixture_dir=
+          cleanup() {
+            local status=$?
+            docker rm -f checker plugin >/dev/null 2>&1 || true
+            if (( ${#compose[@]} )); then
+              "${compose[@]}" down -v || status=1
+            fi
+            docker network rm "$network" || status=1
+            if [[ -n $fixture_dir ]]; then rm -rf -- "$fixture_dir"; fi
+            exit "$status"
+          }
+          trap cleanup EXIT
+          mounts=()
+          args=()
+          if [[ -n $FIXTURE_FILE || -n $FIXTURE ]]; then
+            fixture_dir=$(mktemp -d "$RUNNER_TEMP/pushikoo.XXXXXXXX")
+            if [[ -n $FIXTURE_FILE ]]; then
+              cp -- "$fixture_source" "$fixture_dir/fixture.json"
+            else
+              printf '%s' "$FIXTURE" > "$fixture_dir/fixture.json"
+            fi
+            # Private directory on the runner; mount only the file for checker uid 65532.
+            chmod 644 "$fixture_dir/fixture.json"
+            mounts+=(-v "$fixture_dir/fixture.json:/fixture.json:ro")
+            args+=(--fixture /fixture.json)
+          fi
+          unset FIXTURE
+          if [[ $ALLOW_PUSH == true ]]; then args+=(--allow-push); fi
+          if (( ${#compose[@]} )); then
+            "${compose[@]}" up -d --wait
+          fi
           export PUSHIKOO_JOIN_SECRET="$(openssl rand -hex 32)"
           export PUSHIKOO_URL=http://checker:8090 PUSHIKOO_PLUGIN_URL=http://plugin:8000
-          args=()
-          if [[ -n "$FIXTURE" ]]; then
-            printf '%s' "$FIXTURE" > "$RUNNER_TEMP/fixture.json"
-            args+=(--fixture /fixture.json)
-          else
-            echo '{}' > "$RUNNER_TEMP/fixture.json"
-          fi
-          if [[ $ALLOW_PUSH == true ]]; then args+=(--allow-push); fi
-          docker run -d --network checks --name plugin -e PUSHIKOO_URL -e PUSHIKOO_PLUGIN_URL -e PUSHIKOO_JOIN_SECRET "$IMAGE"
-          docker run --rm --network checks --name checker -e PUSHIKOO_JOIN_SECRET \
-            -v "$RUNNER_TEMP/fixture.json:/fixture.json:ro" checker "$PUSHIKOO_PLUGIN_URL" \
+          docker run -d --network "$network" --name plugin -e PUSHIKOO_URL -e PUSHIKOO_PLUGIN_URL -e PUSHIKOO_JOIN_SECRET "$IMAGE"
+          docker run --rm --network "$network" --name checker -e PUSHIKOO_JOIN_SECRET \
+            "${mounts[@]}" checker "$PUSHIKOO_PLUGIN_URL" \
             --bind 0.0.0.0 --host-url "$PUSHIKOO_URL" "${args[@]}"
       - uses: docker/login-action@v3
         if: env.PUBLISH == 'true'
