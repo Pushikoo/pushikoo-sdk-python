@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       publish:
-        description: Publish after passing conformance (tag pushes only)
+        description: Publish after passing conformance (rewrite branch or v* tag pushes)
         type: boolean
         default: true
     secrets:
@@ -21,6 +21,11 @@ jobs:
   plugin:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: plugin-image-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref == 'refs/heads/rewrite' }}
+    env:
+      PUBLISH: ${{ inputs.publish && github.event_name == 'push' && (github.ref == 'refs/heads/rewrite' || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,9 +33,15 @@ jobs:
           persist-credentials: false
       - name: Build caller image
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}"
-          if [[ $GITHUB_REF_TYPE != tag ]]; then image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$GITHUB_SHA"; fi
-          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --build-arg "PLUGIN_VERSION=${GITHUB_REF_NAME#v}" -t "$image" .
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          short="${GITHUB_SHA:0:7}"
+          image="$repo:sha-$short"
+          version="0.0.0+rewrite.g$short"
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            image="$repo:$version"
+          fi
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --build-arg "PLUGIN_VERSION=$version" -t "$image" .
           echo "IMAGE=$image" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
@@ -65,10 +76,17 @@ jobs:
             -v "$RUNNER_TEMP/fixture.json:/fixture.json:ro" checker "$PUSHIKOO_PLUGIN_URL" \
             --bind 0.0.0.0 --host-url "$PUSHIKOO_URL" "${args[@]}"
       - uses: docker/login-action@v3
-        if: inputs.publish && github.event_name == 'push' && github.ref_type == 'tag'
+        if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - if: inputs.publish && github.event_name == 'push' && github.ref_type == 'tag'
-        run: docker push "$IMAGE"
+      - name: Publish checked image
+        if: env.PUBLISH == 'true'
+        run: |
+          docker push "$IMAGE"
+          if [[ $GITHUB_REF == refs/heads/rewrite ]]; then
+            alias="${IMAGE%:*}:rewrite"
+            docker tag "$IMAGE" "$alias"
+            docker push "$alias"
+          fi

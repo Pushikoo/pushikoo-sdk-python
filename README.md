@@ -5,8 +5,8 @@ Python 3.12 · [HTTP 协议 1](https://github.com/Pushikoo/Pushikoo/tree/2664371
 插件是独立 HTTP 服务，一份镜像、一个进程、一个角色。插件作者实现业务方法，不需要实现注册、鉴权或心跳。主程序可单独安装 Markdown 和协议模型，无需 FastAPI。
 
 ```bash
-uv add 'pushikoo-sdk[server]==0.1.0'  # 插件；含 FastAPI、uvicorn、httpx
-# 只需模型和 Markdown：pip install pushikoo-sdk==0.1.0
+uv add 'pushikoo-sdk[server]==0.1.1'  # 插件；含 FastAPI、uvicorn、httpx
+# 只需模型和 Markdown：pip install pushikoo-sdk==0.1.1
 ```
 
 ## 三种入口
@@ -225,20 +225,21 @@ CMD ["uvicorn", "my_plugin.main:app", "--host", "0.0.0.0", "--port", "8000"]
 name: Plugin image
 on:
   push:
+    branches: [rewrite]
     tags: ['v*']
 permissions:
   contents: read
   packages: write
 jobs:
   image:
-    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.0
+    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.1
     # with:
     #   allow-push: true  # 仅 pusher，真的投递一条；必须使用隔离测试目标
     # secrets:
     #   fixture: ${{ secrets.CONFORMANCE_FIXTURE }}
 ```
 
-可选 `fixture` 是 JSON 字符串，如 `{"config":{},"instance_config":{},"ids":["cold-id"]}`。密钥只用测试值。工具必须实际成功调用该角色；空时间线要给出样例 ID，真实 pusher 要显式授权。构建并运行一致性工具后才会推送。仅 tag push 发布，`publish: false` 可禁用。`v1.2.3` 对应 `ghcr.io/<调用方组织小写>/<仓库名小写>:1.2.3`，适用于 Pushikoo 和 EvATive7Cloud；首次发布后按需在包设置中改为公开。
+可选 `fixture` 是 JSON 字符串，如 `{"config":{},"instance_config":{},"ids":["cold-id"]}`。密钥只用测试值。工具必须实际成功调用该角色；空时间线要给出样例 ID，真实 pusher 要显式授权。构建并运行一致性工具后才会推送。仅 `rewrite` 分支和 `v*` 标签的 push 发布，`publish: false` 可禁用。`rewrite` 推送同一镜像的 `:sha-<提交前 7 位>` 和 `:rewrite` 两个标签，构建参数 `PLUGIN_VERSION` 为 `0.0.0+rewrite.g<提交前 7 位>`。`v1.2.3` 对应 `ghcr.io/<调用方组织小写>/<仓库名小写>:1.2.3`，适用于 Pushikoo 和 EvATive7Cloud；首次发布后按需在包设置中改为公开。
 
 ## SDK 维护
 
@@ -250,8 +251,8 @@ uv run pytest -q
 uv run python tests/markdown-tests/run.py
 uv run scripts/conformance.py /path/to/Pushikoo/protocol
 uv build
-docker build --target standard --build-arg SDK_VERSION=0.1.0 -t plugin-base:py3.12 .
-docker build --target playwright --build-arg SDK_VERSION=0.1.0 -t plugin-base:py3.12-playwright .
+docker build --target standard --build-arg SDK_VERSION=0.1.1 -t plugin-base:py3.12 .
+docker build --target playwright --build-arg SDK_VERSION=0.1.1 -t plugin-base:py3.12-playwright .
 ```
 
 协议来源见 `protocol/REVISION`。升级时同步两个 YAML、测试 JSON、两个 workflow 中固定的上游提交和来源说明，运行 `uv run scripts/generate.py` 并复查差异。生成器只处理当前协议的 OpenAPI 子集。CI 对照固定上游逐文件比较，使用独立锁文件运行官方一致性工具。发布 `vX.Y.Z` tag 后 `package.yml` 用 hatch-vcs 生成版本，PyPI Trusted Publishing（无 environment）与两个 GHCR 基础镜像独立发布。
