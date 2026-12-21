@@ -1,0 +1,44 @@
+name: SDK checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.8'
+      - run: |
+          uv sync --locked
+          uv run --locked scripts/generate.py --check
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+          uv run --locked pytest -q
+          uv build
+      - name: Check Markdown-only installation
+        run: |
+          uv venv /tmp/md
+          uv pip install --python /tmp/md/bin/python dist/*.whl
+          /tmp/md/bin/python -c 'from pushikoo_sdk.markdown import to_html; print(to_html("**OK**"))'
+      - uses: actions/checkout@v4
+        with:
+          repository: Pushikoo/Pushikoo
+          ref: 266437171bcda6c3883efe9b9d15d3e69eeaa799
+          sparse-checkout: protocol
+          path: .upstream
+          persist-credentials: false
+      - name: Compare snapshots and run official conformance
+        run: |
+          test "$(git -C .upstream rev-parse HEAD)" = "$(<protocol/REVISION)"
+          for f in protocol/*.yaml; do cmp "$f" ".upstream/$f"; done
+          for f in tests/markdown-tests/*.json; do cmp "$f" ".upstream/protocol/${f#tests/}"; done
+          uv run --locked scripts/conformance.py .upstream/protocol

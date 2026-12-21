@@ -1,0 +1,74 @@
+name: Build, check and publish a plugin
+on:
+  workflow_call:
+    inputs:
+      allow-push:
+        description: Exercise pusher delivery against a test destination
+        type: boolean
+        default: false
+      publish:
+        description: Publish after passing conformance (tag pushes only)
+        type: boolean
+        default: true
+    secrets:
+      fixture:
+        description: JSON test configuration passed only to the checker
+        required: false
+permissions:
+  contents: read
+  packages: write
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build caller image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}"
+          if [[ $GITHUB_REF_TYPE != tag ]]; then image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$GITHUB_SHA"; fi
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --build-arg "PLUGIN_VERSION=${GITHUB_REF_NAME#v}" -t "$image" .
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          repository: Pushikoo/Pushikoo
+          ref: 266437171bcda6c3883efe9b9d15d3e69eeaa799
+          sparse-checkout: protocol
+          path: .upstream
+          persist-credentials: false
+      - name: Build pinned conformance tool
+        working-directory: .upstream/protocol
+        run: docker build -f conformance/Dockerfile -t checker .
+      - name: Run protocol checks
+        env:
+          ALLOW_PUSH: ${{ inputs.allow-push }}
+          FIXTURE: ${{ secrets.fixture }}
+        run: |
+          set -euo pipefail
+          docker network create checks
+          trap 'docker rm -f plugin >/dev/null 2>&1 || true; docker network rm checks; rm -f "$RUNNER_TEMP/fixture.json"' EXIT
+          export PUSHIKOO_JOIN_SECRET="$(openssl rand -hex 32)"
+          export PUSHIKOO_URL=http://checker:8090 PUSHIKOO_PLUGIN_URL=http://plugin:8000
+          args=()
+          if [[ -n "$FIXTURE" ]]; then
+            printf '%s' "$FIXTURE" > "$RUNNER_TEMP/fixture.json"
+            args+=(--fixture /fixture.json)
+          else
+            echo '{}' > "$RUNNER_TEMP/fixture.json"
+          fi
+          if [[ $ALLOW_PUSH == true ]]; then args+=(--allow-push); fi
+          docker run -d --network checks --name plugin -e PUSHIKOO_URL -e PUSHIKOO_PLUGIN_URL -e PUSHIKOO_JOIN_SECRET "$IMAGE"
+          docker run --rm --network checks --name checker -e PUSHIKOO_JOIN_SECRET \
+            -v "$RUNNER_TEMP/fixture.json:/fixture.json:ro" checker "$PUSHIKOO_PLUGIN_URL" \
+            --bind 0.0.0.0 --host-url "$PUSHIKOO_URL" "${args[@]}"
+      - uses: docker/login-action@v3
+        if: inputs.publish && github.event_name == 'push' && github.ref_type == 'tag'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: inputs.publish && github.event_name == 'push' && github.ref_type == 'tag'
+        run: docker push "$IMAGE"

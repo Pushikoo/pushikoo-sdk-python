@@ -1,0 +1,163 @@
+{
+  "allowed": [
+    "22222222-2222-4222-8222-222222222222"
+  ],
+  "downloads": {
+    "https://img.example/a": "11111111-1111-4111-8111-111111111111",
+    "http://img.example/a": "11111111-1111-4111-8111-111111111111",
+    "https://img.example/missing": null
+  },
+  "cases": [
+    {
+      "name": "inline",
+      "markdown": "A <b>别错过</b>",
+      "html": "<p>A &lt;b&gt;别错过&lt;/b&gt;</p>\n"
+    },
+    {
+      "name": "block",
+      "markdown": "<div>\n**字面**\n# 不解析\n</div>",
+      "html": "<p>&lt;div&gt;\n**字面**\n# 不解析\n&lt;/div&gt;</p>\n"
+    },
+    {
+      "name": "script",
+      "markdown": "<script>alert(\"1\")</script>",
+      "html": "<p>&lt;script&gt;alert(&quot;1&quot;)&lt;/script&gt;</p>\n"
+    },
+    {
+      "name": "alt-html",
+      "markdown": "![<b>x</b>](https://img.example/a)",
+      "html": "<p><img src=\"pushikoo://files/11111111-1111-4111-8111-111111111111\" alt=\"&lt;b&gt;x&lt;/b&gt;\" /></p>\n"
+    },
+    {
+      "name": "image",
+      "markdown": "![图](https://img.example/a)",
+      "html": "<p><img src=\"pushikoo://files/11111111-1111-4111-8111-111111111111\" alt=\"图\" /></p>\n"
+    },
+    {
+      "name": "reference-image",
+      "markdown": "![图][asset]\n\n[asset]: http://img.example/a",
+      "html": "<p><img src=\"pushikoo://files/11111111-1111-4111-8111-111111111111\" alt=\"图\" /></p>\n"
+    },
+    {
+      "name": "attachment",
+      "markdown": "[a.zip](pushikoo://files/22222222-2222-4222-8222-222222222222)",
+      "html": "<p><a href=\"pushikoo://files/22222222-2222-4222-8222-222222222222\">a.zip</a></p>\n"
+    },
+    {
+      "name": "input-image",
+      "markdown": "![i](pushikoo://files/22222222-2222-4222-8222-222222222222)",
+      "html": "<p><img src=\"pushikoo://files/22222222-2222-4222-8222-222222222222\" alt=\"i\" /></p>\n"
+    },
+    {
+      "name": "download-failed",
+      "markdown": "![图](https://img.example/missing)",
+      "html": "<p><a href=\"https://img.example/missing\">图片：图</a></p>\n"
+    },
+    {
+      "name": "in-link",
+      "markdown": "[![图](https://img.example/missing)](https://example.org)",
+      "html": "<p><a href=\"https://example.org\">[图片：图]</a></p>\n"
+    },
+    {
+      "name": "linked-image",
+      "markdown": "[![图](https://img.example/a)](https://example.org)",
+      "html": "<p><a href=\"https://example.org\"><img src=\"pushikoo://files/11111111-1111-4111-8111-111111111111\" alt=\"图\" /></a></p>\n"
+    },
+    {
+      "name": "autolinks",
+      "markdown": "https://a.com <https://a.com> [x](https://a.com)",
+      "html": "<p>https://a.com <a href=\"https://a.com\">https://a.com</a> <a href=\"https://a.com\">x</a></p>\n"
+    },
+    {
+      "name": "code",
+      "markdown": "`![x](file:///test)`",
+      "html": "<p><code>![x](file:///test)</code></p>\n"
+    },
+    {
+      "name": "literal",
+      "markdown": "A \\*B\\* ~~C~~ ~D~",
+      "html": "<p>A *B* <s>C</s> <s>D</s></p>\n"
+    },
+    {
+      "name": "non-extension",
+      "markdown": "a[^missing] $a+b$",
+      "html": "<p>a[^missing] $a+b$</p>\n"
+    },
+    {
+      "name": "strict",
+      "markdown": "![图](https://img.example/missing)",
+      "reject": true,
+      "strict": true
+    },
+    {
+      "name": "file",
+      "markdown": "![a](file:///tmp/b)",
+      "reject": true
+    },
+    {
+      "name": "case",
+      "markdown": "![a](FiLe:///tmp/b)",
+      "reject": true
+    },
+    {
+      "name": "data",
+      "markdown": "![x](data:image/png;base64,AA==)",
+      "reject": true
+    },
+    {
+      "name": "reference-file",
+      "markdown": "![x][f]\n\n[f]: file:///foo",
+      "reject": true
+    },
+    {
+      "name": "nested",
+      "markdown": "[![x](data:text/plain,abc)](https://example.org)",
+      "reject": true
+    },
+    {
+      "name": "invalid-id",
+      "markdown": "![a](pushikoo://files/123)",
+      "reject": true
+    },
+    {
+      "name": "foreign",
+      "markdown": "[a](pushikoo://files/11111111-1111-4111-8111-111111111111)",
+      "reject": true
+    },
+    {
+      "name": "other",
+      "markdown": "![a](ftp://example.org/a)",
+      "reject": true
+    },
+    {
+      "name": "relative",
+      "markdown": "![a](./bar.png)",
+      "reject": true
+    },
+    {
+      "name": "literal-task",
+      "markdown": "- \\[x] foo",
+      "html": "<ul>\n<li>[x] foo</li>\n</ul>\n"
+    },
+    {
+      "name": "literal-html-image",
+      "markdown": "<div>\n![a](file:///x)\n</div>",
+      "html": "<p>&lt;div&gt;\n![a](file:///x)\n&lt;/div&gt;</p>\n"
+    },
+    {
+      "name": "escaped-front-matter",
+      "markdown": "\\---\ntitle: Example\n\\---",
+      "html": "<p>---\ntitle: Example\n---</p>\n"
+    },
+    {
+      "name": "task-html",
+      "markdown": "- [x] <b>yes</b>",
+      "html": "<ul class=\"contains-task-list\">\n<li class=\"task-list-item\"><input class=\"task-list-item-checkbox\" checked=\"checked\" disabled=\"disabled\" type=\"checkbox\"> &lt;b&gt;yes&lt;/b&gt;</li>\n</ul>\n"
+    },
+    {
+      "name": "ordinary-link",
+      "markdown": "[x](https://example.org/keep)",
+      "html": "<p><a href=\"https://example.org/keep\">x</a></p>\n"
+    }
+  ]
+}

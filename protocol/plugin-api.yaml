@@ -1,0 +1,351 @@
+openapi: 3.1.0
+info:
+  title: Pushikoo plugin API
+  version: 1.0.0
+  license: {name: AGPL-3.0-only, url: https://www.gnu.org/licenses/agpl-3.0.html}
+  description: |
+    Protocol 1. Every plugin serves manifest, health and only the operations of its one role.
+    Authenticate every call with the session from registration. Ignore unknown object fields.
+    On 401 the host marks this plugin unknown until registration. The host serializes calls
+    per instance (one lock spans list and fetch). See markdown.md for pushikoo-md-1.
+servers:
+  - url: http://plugin:8000
+    description: Replace with the registered plugin base URL.
+security:
+  - session: []
+paths:
+  /manifest:
+    get:
+      operationId: getManifest
+      summary: Inspect the manifest (registration is authoritative)
+      responses:
+        '200':
+          description: Manifest submitted at registration
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Manifest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+  /health:
+    get:
+      operationId: getHealth
+      summary: Check readiness including watchdog drain state
+      responses:
+        '200':
+          description: Ready to accept calls
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, const: ok}
+        '503':
+          description: Draining; reject new calls before watchdog exit
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+  /getter/list:
+    post:
+      operationId: listIds
+      summary: List source identifiers for this getter instance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ListRequest'}
+      responses:
+        '200':
+          description: Ordered source IDs; an empty array is a successful empty timeline
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ids'}
+              example: ['5012', '5011', '5010']
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+  /getter/fetch:
+    post:
+      operationId: fetchMessages
+      summary: Fetch by ID, without depending on a prior list call
+      description: |
+        List cache misses must work after restart. The host deduplicates by flow, getter
+        instance and source ID. Its first run per pair establishes a baseline without fetch.
+        A partial failure is a 200 result with per-ID errors, not a whole-request failure.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FetchRequest'}
+      responses:
+        '200':
+          description: Exactly one disposition per requested ID, including IDs covered by another result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FetchResponse'}
+              example:
+                results:
+                  - id: '5011'
+                    status: gone
+                  - id: '5012'
+                    status: message
+                    covers: ['5012', '5013']
+                    message:
+                      source_id: '5012'
+                      ts: '2026-12-21T12:00:00Z'
+                      body: 'Two posts'
+                      urls: []
+                      extra: {}
+                  - id: '5014'
+                    status: error
+                    error: {code: upstream_rate_limited, message: Try later, retryable: true}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+  /processer/process:
+    post:
+      operationId: processMessage
+      summary: Transform a normalized message or explicitly drop it
+      requestBody: {$ref: '#/components/requestBodies/MessageCall'}
+      responses:
+        '200':
+          description: Output is normalized again by the host; drop ends processing of this item
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Processed'
+                  - $ref: '#/components/schemas/Dropped'
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+  /pusher/push:
+    post:
+      operationId: pushMessage
+      summary: Deliver a normalized message to this pusher instance
+      description: Each pusher has its own outcome. A timeout is uncertain; never automatically resend it.
+      requestBody: {$ref: '#/components/requestBodies/MessageCall'}
+      responses:
+        '200':
+          description: Push accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result: {type: string, const: ok}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+      description: Opaque session_token issued by POST /host/register
+  responses:
+    Unauthorized:
+      description: Missing or unrecognized session token
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Failure:
+      description: Whole-call failure (4xx or 5xx)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  requestBodies:
+    MessageCall:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/MessageRequest'}
+  schemas:
+    Identifier:
+      type: string
+      minLength: 1
+    Ids:
+      type: array
+      items: {$ref: '#/components/schemas/Identifier'}
+      uniqueItems: true
+    HttpUrl:
+      type: string
+      format: uri
+      pattern: '^https?://[^/?#\s]+'
+    OptionalUrl:
+      anyOf:
+        - $ref: '#/components/schemas/HttpUrl'
+        - type: 'null'
+    Error:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Open set. action_required requests human intervention; the host emits an alert even without a URL.
+        message: {type: string, minLength: 1, description: Human-readable explanation without credentials}
+        retryable: {type: boolean, description: Only true permits automated retry subject to host policy}
+        action_url:
+          $ref: '#/components/schemas/OptionalUrl'
+          description: For action_required, optional public UI link; omit or use null when unavailable.
+      examples:
+        - {code: action_required, message: Login expired, retryable: false, action_url: null}
+        - {code: action_required, message: Login expired, retryable: false, action_url: 'https://pushikoo.example.org/plugins/pushikoo-weibo-getter/ui/login'}
+    ConfigSchema:
+      type: object
+      description: |
+        JSON Schema Draft 2020-12 for an object. writeOnly applies to string credentials
+        including nested object members and dictionary values. The host validates configs
+        against these schemas, not against the protocol's unknown-field rule.
+    Manifest:
+      type: object
+      required: [name, version, role, config_schema, instance_config_schema, ui, default_timeout_seconds]
+      properties:
+        name:
+          $ref: '#/components/schemas/Identifier'
+          description: Stable plugin name, the distribution name for migrated plugins, not the old entry point
+        version: {type: string, minLength: 1}
+        role: {type: string, enum: [getter, processer, pusher]}
+        config_schema: {$ref: '#/components/schemas/ConfigSchema'}
+        instance_config_schema: {$ref: '#/components/schemas/ConfigSchema'}
+        ui: {type: boolean, description: Provides HTTP pages under /ui/}
+        default_timeout_seconds: {type: number, exclusiveMinimum: 0}
+    Context:
+      type: object
+      required: [call_id, deadline, instance_id, config, instance_config, proxy, public_ui_url]
+      properties:
+        call_id:
+          $ref: '#/components/schemas/Identifier'
+          description: Call trace and short-lived deduplication key, not a durable exactly-once guarantee
+        deadline: {type: string, format: date-time, description: Absolute RFC 3339 deadline}
+        instance_id: {$ref: '#/components/schemas/Identifier'}
+        config: {type: object, description: Plugin configuration including credentials for this call only}
+        instance_config: {type: object, description: Instance configuration including credentials for this call only}
+        proxy:
+          type: [object, 'null']
+          description: Outbound scheme to proxy URL mapping, or null when disabled
+          additionalProperties: {type: string, format: uri}
+        public_ui_url:
+          $ref: '#/components/schemas/OptionalUrl'
+          description: Externally visible plugin page base with trailing slash, or null
+        files:
+          type: object
+          description: Every file in this input message, keyed by UUID; empty object if none
+          propertyNames: {format: uuid}
+          additionalProperties: {$ref: '#/components/schemas/FileInfo'}
+    FileInfo:
+      type: object
+      required: [mime, size, sha256, internal_url]
+      properties:
+        mime: {type: string, minLength: 1}
+        size: {type: integer, minimum: 0}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        width: {type: [integer, 'null'], minimum: 1}
+        height: {type: [integer, 'null'], minimum: 1}
+        internal_url:
+          $ref: '#/components/schemas/HttpUrl'
+          description: Download with the session bearer token
+        public_url:
+          $ref: '#/components/schemas/OptionalUrl'
+          description: Time-limited signed URL, omitted or null if disabled; never send a bearer token here
+      if:
+        properties:
+          mime: {pattern: '^image/'}
+      then:
+        required: [width, height]
+        properties:
+          width: {type: integer}
+          height: {type: integer}
+    Message:
+      type: object
+      required: [source_id, ts, body]
+      properties:
+        source_id: {$ref: '#/components/schemas/Identifier'}
+        ts: {type: string, format: date-time}
+        title: {type: [string, 'null'], description: 'Optional title, not duplicated in body'}
+        author:
+          type: [object, 'null']
+          properties:
+            id: {type: [string, 'null']}
+            name: {type: [string, 'null']}
+        urls:
+          type: array
+          description: Original links, primary first
+          items: {type: string, format: uri}
+          default: []
+        body: {type: string, description: 'pushikoo-md-1 Markdown, see markdown.md'}
+        extra: {type: object, default: {}}
+    ListRequest:
+      type: object
+      required: [context]
+      properties:
+        context: {$ref: '#/components/schemas/Context'}
+    FetchRequest:
+      type: object
+      required: [context, ids]
+      properties:
+        context: {$ref: '#/components/schemas/Context'}
+        ids:
+          $ref: '#/components/schemas/Ids'
+          minItems: 1
+    MessageRequest:
+      type: object
+      required: [context, message]
+      properties:
+        context:
+          $ref: '#/components/schemas/Context'
+          type: object
+          required: [files]
+        message: {$ref: '#/components/schemas/Message'}
+    FetchResponse:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          minItems: 1
+          description: |
+            Message covers and singleton gone/error IDs must be a disjoint partition of
+            request.ids. A covered ID is never returned a second time. The host marks
+            message covers and gone IDs read; retryable failures follow the retry policy.
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/Fetched'
+              - $ref: '#/components/schemas/Gone'
+              - $ref: '#/components/schemas/FetchError'
+    Fetched:
+      type: object
+      required: [id, status, covers, message]
+      properties:
+        id: {$ref: '#/components/schemas/Identifier'}
+        status: {type: string, const: message}
+        covers:
+          $ref: '#/components/schemas/Ids'
+          minItems: 1
+          description: Includes the primary id, which must equal message.source_id
+        message: {$ref: '#/components/schemas/Message'}
+    Gone:
+      type: object
+      required: [id, status]
+      properties:
+        id: {$ref: '#/components/schemas/Identifier'}
+        status: {type: string, const: gone}
+    FetchError:
+      type: object
+      required: [id, status, error]
+      properties:
+        id: {$ref: '#/components/schemas/Identifier'}
+        status: {type: string, const: error}
+        error: {$ref: '#/components/schemas/Error'}
+    Processed:
+      type: object
+      required: [result, message]
+      properties:
+        result: {type: string, const: message}
+        message: {$ref: '#/components/schemas/Message'}
+    Dropped:
+      type: object
+      required: [result]
+      properties:
+        result: {type: string, const: drop}
+        reason: {type: string}

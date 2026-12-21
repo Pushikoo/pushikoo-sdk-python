@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pushikoo-sdk"
+dynamic = ["version"]
+requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "NOTICE.md"]
+authors = [{name = "Pushikoo"}]
+description = "Python SDK and Markdown tools for Pushikoo HTTP plugins"
+readme = "README.md"
+dependencies = [
+    "pydantic>=2.11,<3",
+    "markdown-it-py==4.4.0",
+    "mdit-py-plugins==0.8.0",
+    "mdformat==1.0.0",
+    "mdformat-gfm==1.0.0",
+]
+
+[project.optional-dependencies]
+server = ["fastapi>=0.115", "httpx>=0.28,<1", "uvicorn>=0.34", "python-multipart>=0.0.20"]
+playwright = ["playwright>=1.50,<2"]
+
+[project.urls]
+Repository = "https://github.com/Pushikoo/pushikoo-sdk-python"
+
+[dependency-groups]
+dev = ["pushikoo-sdk[server]", "pyyaml>=6", "pytest>=8", "pytest-asyncio>=1", "ruff>=0.12"]
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+fallback_version = "0.0.0"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pushikoo_sdk"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/LICENSE", "/NOTICE.md", "/README.md", "/pyproject.toml"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "ASYNC"]
