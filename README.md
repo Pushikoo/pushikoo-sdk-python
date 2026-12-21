@@ -5,8 +5,8 @@ Python 3.12 · [HTTP 协议 1](https://github.com/Pushikoo/Pushikoo/tree/2664371
 插件是独立 HTTP 服务，一份镜像、一个进程、一个角色。插件作者实现业务方法，不需要实现注册、鉴权或心跳。主程序可单独安装 Markdown 和协议模型，无需 FastAPI。
 
 ```bash
-uv add 'pushikoo-sdk[server]==0.1.1'  # 插件；含 FastAPI、uvicorn、httpx
-# 只需模型和 Markdown：pip install pushikoo-sdk==0.1.1
+uv add 'pushikoo-sdk[server]==0.1.5'  # 插件；含 FastAPI、uvicorn、httpx
+# 只需模型和 Markdown：pip install pushikoo-sdk==0.1.5
 ```
 
 ## 三种入口
@@ -137,6 +137,17 @@ Posts.default_timeout_seconds = 120
 
 ### 错误和页面
 
+从 SDK 0.1.5 起，插件协议的 HTTP 状态码仅辅助诊断。**错误类型以错误体的 `code` 为准，只有 `retryable: true` 才允许宿主按策略重试**，不能只凭 5xx 判断是否重试。
+
+| HTTP | SDK 返回条件 |
+|---|---|
+| 503 | 仅看门狗进入 drain：`/health` 和新调用返回 `code: draining` |
+| 502 | 可重试的业务或上游错误：`PluginError(..., retryable=True)`，不影响插件健康状态 |
+| 400 | 不可重试的 `PluginError`，如配置、业务参数错误或 `ActionRequired` |
+| 401 | 缺少或无效的会话凭据，鉴权先于 drain 检查 |
+
+业务错误请抛 `PluginError`，而不是透传上游 HTTP 状态码。直接抛 `HTTPException(503)` 会被 SDK 转为 502，但仍是 `http_error`、`retryable: false`。请求体结构校验失败仍返回 422。Getter 的部分失败仍以 HTTP 200 返回逐 ID 的 `FetchError`。
+
 ```python
 from fastapi import APIRouter
 from pushikoo_sdk import ActionRequired, PluginError
@@ -232,7 +243,7 @@ permissions:
   packages: write
 jobs:
   image:
-    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.4
+    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.5
     with:
       allow-push: true
       test-compose: ci/compose.yaml
@@ -258,8 +269,8 @@ uv run pytest -q
 uv run python tests/markdown-tests/run.py
 uv run scripts/conformance.py /path/to/Pushikoo/protocol
 uv build
-docker build --target standard --build-arg SDK_VERSION=0.1.1 -t plugin-base:py3.12 .
-docker build --target playwright --build-arg SDK_VERSION=0.1.1 -t plugin-base:py3.12-playwright .
+docker build --target standard --build-arg SDK_VERSION=0.1.5 -t plugin-base:py3.12 .
+docker build --target playwright --build-arg SDK_VERSION=0.1.5 -t plugin-base:py3.12-playwright .
 ```
 
 协议来源见 `protocol/REVISION`。升级时同步两个 YAML、测试 JSON、两个 workflow 中固定的上游提交和来源说明，运行 `uv run scripts/generate.py` 并复查差异。生成器只处理当前协议的 OpenAPI 子集。CI 对照固定上游逐文件比较，使用独立锁文件运行官方一致性工具。发布 `vX.Y.Z` tag 后 `package.yml` 用 hatch-vcs 生成版本，PyPI Trusted Publishing（无 environment）与两个 GHCR 基础镜像独立发布。

@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from threading import get_ident
 from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from pushikoo_sdk import (
@@ -93,7 +93,10 @@ async def test_auth_and_ui():
         ).json() == "/plugins/demo/ui/"
         assert (await test.client.post("/pusher/push")).status_code == 404
         assert (await test.call("/getter/list", context=CTX)).json() == ["a", "b"]
-        assert (await test.call("/getter/list")).json()["code"] == "invalid_config"
+        invalid = await test.call("/getter/list")
+        assert invalid.status_code == 400
+        assert invalid.json()["code"] == "invalid_config"
+        assert invalid.json()["retryable"] is False
         manifest = (await test.client.get("/manifest")).json()
         assert manifest["config_schema"]["$defs"]["Account"]["properties"]["password"][
             "writeOnly"
@@ -111,19 +114,50 @@ async def test_errors_and_partition():
         async def fetch(*ids, **context):
             return await test.call("/getter/fetch", context={**CTX, **context}, ids=ids)
 
-        assert (await fetch("a", public_ui_url="https://site/ui/")).json() == {
+        login = await fetch("a", public_ui_url="https://site/ui/")
+        assert login.status_code == 400
+        assert login.json() == {
             "code": "action_required",
             "message": "login",
             "retryable": False,
             "action_url": "https://site/ui/login",
         }
         assert "action_url" not in (await fetch("a")).json()
-        assert (await fetch("b")).json()["retryable"]
         assert "do not disclose" not in (await fetch("c")).text
         assert (await fetch("d", "e")).status_code == 500
         assert (await fetch("d", "d")).status_code == 422
         assert (await fetch()).status_code == 422
         assert (await fetch("e", "d")).json()["results"][0]["covers"] == ["e", "d"]
+
+
+async def test_retryable_error_is_not_drain():
+    async with plugin_client(Demo()) as test:
+        response = await test.call("/getter/fetch", context=CTX, ids=["b"])
+        assert response.status_code == 502
+        assert response.json() == {
+            "code": "busy",
+            "message": "Try later",
+            "retryable": True,
+        }
+        assert (await test.client.get("/health")).status_code == 200
+        assert (
+            await test.call("/getter/fetch", context=CTX, ids=["d"])
+        ).status_code == 200
+
+
+async def test_http_exception_cannot_signal_drain():
+    class Upstream(Demo):
+        def list(self, ctx):
+            raise HTTPException(503, "upstream details")
+
+    async with plugin_client(Upstream()) as test:
+        response = await test.call("/getter/list", context=CTX)
+        assert response.status_code == 502
+        assert response.json() == {
+            "code": "http_error",
+            "message": "HTTP request failed",
+            "retryable": False,
+        }
 
 
 class Files(Processer):

@@ -102,8 +102,21 @@ async def test_watchdog():
             guard.tick(now + 14)
             assert (await test.client.get("/health")).status_code == 200
             guard.tick(now + 16)
-            assert (await test.client.get("/health")).status_code == 503
-            assert (await test.call("/getter/list")).status_code == 503
+            for response in (
+                await test.client.get("/health"),
+                await test.call("/getter/list"),
+            ):
+                assert response.status_code == 503
+                assert response.json() == {
+                    "code": "draining",
+                    "message": "Plugin restarting",
+                    "retryable": True,
+                }
+            unauthorized = await test.client.get(
+                "/health", headers={"Authorization": ""}
+            )
+            assert unauthorized.status_code == 401
+            assert unauthorized.json()["code"] == "unauthorized"
             guard.tick(now + 25)
             assert exits == []
             guard.tick(now + 26)

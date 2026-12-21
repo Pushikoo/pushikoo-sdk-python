@@ -122,7 +122,9 @@ def build_app(
 
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):
-        return failure(exc.status_code, "http_error", "HTTP request failed")
+        # Only the watchdog signals drain. A raw HTTP status never opts into retries.
+        status = 502 if exc.status_code == 503 else exc.status_code
+        return failure(status, "http_error", "HTTP request failed")
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
@@ -131,7 +133,7 @@ def build_app(
     @app.exception_handler(PluginError)
     async def business_error(request, exc):
         return JSONResponse(
-            exc.error.model_dump(exclude_none=True), 503 if exc.error.retryable else 400
+            exc.error.model_dump(exclude_none=True), 502 if exc.error.retryable else 400
         )
 
     async def invoke(payload, operation, method, *args):
