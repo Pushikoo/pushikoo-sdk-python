@@ -18,6 +18,7 @@ from .models import (
     Registered,
     Registration,
 )
+from .protocol import PROTOCOL_VERSION, compatible
 from .watchdog import Watchdog
 
 logger = logging.getLogger(__name__)
@@ -62,12 +63,13 @@ class Host:
         self.watchdog = watchdog
         self.registration = Registration(
             join_secret=settings.secret,
-            protocol=1,
+            protocol_version=PROTOCOL_VERSION,
             nonce=str(uuid4()),
             url=settings.plugin_url,
             manifest=manifest,
         )
         self.session: Registered | None = None
+        self.incompatible = False
         self._wake = asyncio.Event()
         self.ready = asyncio.Event()
         self._delay = 1
@@ -102,6 +104,11 @@ class Host:
             self.invalidate(current)
         return result
 
+    def _incompatible(self) -> int:
+        self.incompatible = True
+        logger.error("Incompatible protocol major; retrying in five minutes")
+        return 300
+
     async def step(self) -> int:
         try:
             if self.session is None:
@@ -109,10 +116,17 @@ class Host:
                     "/host/register", json=self.registration.model_dump(mode="json")
                 )
                 if response.status_code == 409:
-                    logger.error("Incompatible protocol; retrying in five minutes")
-                    return 300
+                    return self._incompatible()
                 response.raise_for_status()
-                self.session = Registered.model_validate_json(response.content)
+                payload = response.json()
+                # Reject a different major even if its remaining capabilities have
+                # an unfamiliar shape. Never install the token before validation.
+                if isinstance(payload, dict) and isinstance(payload.get("host"), dict):
+                    version = payload["host"].get("protocol_version")
+                    if isinstance(version, str) and not compatible(version):
+                        return self._incompatible()
+                self.session = Registered.model_validate(payload)
+                self.incompatible = False
                 self.ready.set()
             else:
                 session = self.session

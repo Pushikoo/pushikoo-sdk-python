@@ -1,1 +1,17 @@
-{"ids":["cold"]}
+{
+  "ids": ["cold"],
+  "migrations": [
+    {
+      "scope": "plugin",
+      "from_version": 1,
+      "config": {},
+      "expected": {"tokens": {}}
+    },
+    {
+      "scope": "instance",
+      "from_version": 1,
+      "config": {"salutation": "Hi"},
+      "expected": {"greeting": "Hi"}
+    }
+  ]
+}

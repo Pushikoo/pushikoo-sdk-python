@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 from anyio import from_thread
 from pydantic import BaseModel
+from semver import Version
 
 from .errors import PluginError
 from .host import Host
@@ -28,6 +29,17 @@ class CallContext[C: BaseModel, I: BaseModel]:
     instance_config: I
     host: Capabilities
     _client: Host = field(repr=False)
+
+    @property
+    def host_protocol_version(self) -> str:
+        """Full protocol version negotiated at registration."""
+        return self.host.protocol_version
+
+    def supports_protocol_minor(self, minor: int) -> bool:
+        """Can we assume an addition introduced in this minor of the current major?"""
+        if type(minor) is not int or minor < 0:
+            raise ValueError("Expected a non-negative protocol minor")
+        return Version.parse(self.host_protocol_version).minor >= minor
 
     @property
     def call_id(self):

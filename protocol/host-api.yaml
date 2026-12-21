@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   license: {name: AGPL-3.0-only, url: https://www.gnu.org/licenses/agpl-3.0.html}
   description: |
-    Internal host endpoints for plugins. Protocol 1 is negotiated once by registration,
+    Internal host endpoints for plugins. Protocol 1.0.0 is negotiated once by registration,
     then bound to the session. Ignore unknown fields. The host generates alerts from
     errors such as action_required; there is no plugin alert submission endpoint.
 servers:
@@ -18,7 +18,7 @@ paths:
       operationId: registerPlugin
       summary: Authenticate with the join secret in the JSON body and obtain a new session
       description: |
-        Always send the integer protocol. Only equal versions are accepted. Success invalidates
+        Send protocol_version as SemVer. Compatibility depends only on MAJOR. Success invalidates
         the old token for this plugin name. The last registration wins; different nonces within
         one heartbeat period signal duplicate instances. Revalidate configuration on schema changes.
       security: []
@@ -43,7 +43,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Incompatible'}
-              example: {code: protocol_incompatible, message: Protocol mismatch, host_protocol: 1, retryable: false}
+              example: {code: protocol_incompatible, message: Protocol mismatch, protocol_version: '1.0.0', retryable: false}
         default: {$ref: '#/components/responses/Failure'}
   /host/heartbeat:
     post:
@@ -140,12 +140,17 @@ components:
         application/json:
           schema: {$ref: './plugin-api.yaml#/components/schemas/Error'}
   schemas:
+    ProtocolVersion:
+      type: string
+      description: Full SemVer 2.0 string. Ignore unknown fields; gate new features by capabilities or peer MINOR.
+      pattern: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$'
+      examples: ['1.0.0']
     Registration:
       type: object
-      required: [join_secret, protocol, nonce, url, manifest]
+      required: [join_secret, protocol_version, nonce, url, manifest]
       properties:
         join_secret: {type: string, minLength: 1, writeOnly: true}
-        protocol: {type: integer, description: 'Advertised protocol, currently 1'}
+        protocol_version: {$ref: '#/components/schemas/ProtocolVersion'}
         nonce:
           $ref: './plugin-api.yaml#/components/schemas/Identifier'
           description: Fresh random value per plugin process, reused on re-registration
@@ -161,10 +166,10 @@ components:
         host: {$ref: '#/components/schemas/Capabilities'}
     Capabilities:
       type: object
-      required: [host_version, protocol, host_boot_id, markdown, max_upload_bytes, public_url_enabled, ui_proxy_enabled]
+      required: [host_version, protocol_version, host_boot_id, markdown, max_upload_bytes, public_url_enabled, ui_proxy_enabled]
       properties:
         host_version: {type: string, minLength: 1}
-        protocol: {type: integer, const: 1}
+        protocol_version: {$ref: '#/components/schemas/ProtocolVersion'}
         host_boot_id: {$ref: './plugin-api.yaml#/components/schemas/Identifier'}
         markdown: {type: string, const: pushikoo-md-1}
         max_upload_bytes: {type: integer, minimum: 1, examples: [52428800]}
@@ -174,11 +179,13 @@ components:
       type: object
       allOf:
         - $ref: './plugin-api.yaml#/components/schemas/Error'
-      required: [host_protocol]
+      required: [protocol_version]
       properties:
         code: {const: protocol_incompatible}
         retryable: {const: false}
-        host_protocol: {type: integer, const: 1}
+        protocol_version:
+          $ref: '#/components/schemas/ProtocolVersion'
+          description: The host's protocol version, not the rejected plugin's version.
     Heartbeat:
       type: object
       required: [nonce, calls]

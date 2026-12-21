@@ -20,7 +20,8 @@ class Instance(BaseModel):
 
 class Example(Getter):
     name = "pushikoo-example-getter"
-    version = "0.1.0"
+    version = "0.2.0"
+    CONFIG_VERSION = 2
     config_model = Config
     instance_config_model = Instance
     ui = APIRouter()
@@ -28,6 +29,14 @@ class Example(Getter):
     @ui.get("/")
     async def index():
         return {"page": "Example"}
+
+    def migrate_config(self, scope, from_version, config):
+        # Version 2 renamed the instance field; plugin-level config is unchanged.
+        if scope == "instance" and from_version < 2 and "salutation" in config:
+            config = config.copy()
+            old = config.pop("salutation")
+            config.setdefault("greeting", old)
+        return config
 
     def list(self, ctx):
         return ["1", "2", "deleted", "later"]

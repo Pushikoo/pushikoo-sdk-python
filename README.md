@@ -1,12 +1,31 @@
 # Pushikoo Python SDK
 
-Python 3.12 · [HTTP 协议 1](https://github.com/Pushikoo/Pushikoo/tree/266437171bcda6c3883efe9b9d15d3e69eeaa799/protocol) · AGPL-3.0-only（[来源和测试数据许可](NOTICE.md)）
+Python 3.12 · [HTTP 协议 1.0.0](https://github.com/Pushikoo/Pushikoo/tree/f424e770cb09b7fe5d2c15cd12ecb0b1ecdf6f7a/protocol) · AGPL-3.0-only（[来源和测试数据许可](NOTICE.md)）
 
 插件是独立 HTTP 服务，一份镜像、一个进程、一个角色。插件作者实现业务方法，不需要实现注册、鉴权或心跳。主程序可单独安装 Markdown 和协议模型，无需 FastAPI。
 
 ```bash
-uv add 'pushikoo-sdk[server]==0.1.5'  # 插件；含 FastAPI、uvicorn、httpx
-# 只需模型和 Markdown：pip install pushikoo-sdk==0.1.5
+uv add 'pushikoo-sdk[server]==0.2.0'  # 插件；含 FastAPI、uvicorn、httpx
+# 只需模型和 Markdown：pip install pushikoo-sdk==0.2.0
+```
+
+## 协议版本与可选特性
+
+SDK **0.2.0** 实现 HTTP 协议 **1.0.0**，可从 `pushikoo_sdk.PROTOCOL_VERSION` 读取。协议版本、宿主软件版本、插件包版本和配置版本相互独立。注册请求和响应的 `host` 能力表都必须带完整的 `protocol_version` 字符串，不再发送或接受仅有整数 `protocol` 的旧注册格式。请配套升级宿主与插件；换 workflow 引用不能替代升级运行时依赖。
+
+- MAJOR：不兼容变更。注册只比较 MAJOR；不匹配时不建立会话，SDK 标记不兼容并每 5 分钟重试。
+- MINOR：向后兼容的增量。相同 MAJOR 时，新旧 MINOR 均可注册。判断宿主特性时优先读对应能力字段；没有独立能力字段才按引入它的 MINOR 判断。
+- PATCH：仅修订说明文字，不作为特性开关。
+
+两份 OpenAPI 的 `info.version` 均为协议版本。注册不匹配时，HTTP 409 错误体中的 `protocol_version` 是宿主的版本。
+
+在业务方法中，`ctx.host_protocol_version` 和 `ctx.host.protocol_version` 都是宿主声明的完整字符串；`ctx.host.host_version` 则是宿主软件版本。宿主重启或重新注册后，后续调用会看到新的能力表。
+
+```python
+# 假设协议 1.2.0 起支持某个增量特性；1.10.0 也满足，不比较字符串。
+can_use_feature = ctx.supports_protocol_minor(2)
+# 对于有明确能力字段的特性，不能假设高版本就开启了它。
+can_share_files = ctx.host.public_url_enabled
 ```
 
 ## 三种入口
@@ -135,6 +154,45 @@ Posts.default_timeout_seconds = 120
 
 方法的 `ctx` 类型为 `pushikoo_sdk.context.CallContext[Config, Instance]`。可读 `ctx.call_id`、`ctx.instance_id`、`ctx.deadline`、`ctx.proxy`（协议名到代理地址的字典或 None）、`ctx.public_ui_url`、`ctx.host`（能力表）、`ctx.files`。`ctx.plugin_dir` 是 `<根>/plugin`；`ctx.instance_dir` 是 `<根>/instances/<实例 ID 的 SHA-256>`，首次访问创建。迁移微博登录态时把 `.playwright/` 复制到插件级目录。页面可用 `pushikoo_sdk.context.data_dir(request.app.state.data_root, instance_id=None)` 取同一个目录。
 
+### 配置版本和迁移
+
+插件类声明 `CONFIG_VERSION`（默认 1，正整数）。manifest 的必填 `config_version` 同时覆盖插件级和实例级 Schema。**任一份配置有不兼容改动时，版本加 1**。宿主为每份配置保存其版本。插件注册时，对版本落后的配置，宿主逐份调用受会话保护的 `POST /config/migrate`；该接口不需要业务调用的 `context`。
+
+- 输入：`{"scope":"instance","from_version":1,"config":{"uid":"42"}}`。`scope` 也可为 `"plugin"`，`config` 是含真实密钥的原始 JSON 对象。
+- 输出：`{"config":{"user_id":"42","enabled":true}}`。迁移结果是完整替换，不会自动回填旧密钥；宿主复核当前 Schema 后才保存并更新版本。可重试失败先暂停相关调用，心跳或重新注册后重试；不可重试失败或校验失败才标为“配置需修正”。同版本和降级只校验，不反向迁移。
+- 默认不重命名、不删字段，按 scope 选择当前 Pydantic 模型补齐缺省值。返回值必须通过模型与当前 Schema 校验。需要改结构时覆盖 `migrate_config`，同步、异步均可。旧密钥字段不再需要时，请在钩子里显式移除。钩子要能从任意受支持的旧版本直接迁移到当前版本，重复执行结果不变，且不访问网络、不写文件、不修改共享状态。
+
+```python
+from pydantic import BaseModel
+from pushikoo_sdk import Processer, create_app
+
+
+class Subscription(BaseModel):
+    user_id: str
+    enabled: bool = True
+
+
+class Example(Processer):
+    name = "pushikoo-example-subscription"
+    version = "1.1.0"
+    CONFIG_VERSION = 2
+    instance_config_model = Subscription
+
+    def migrate_config(self, scope, from_version, config):
+        result = config.copy()
+        if scope == "instance" and from_version < 2 and "uid" in result:
+            result.setdefault("user_id", result.pop("uid"))
+        return result
+
+    def process(self, ctx, message):
+        return message
+
+
+app = create_app(Example())
+```
+
+钩子只返回配置字典，不要再包一层 `config`。输出不合法时 SDK 返回不可重试的错误；临时失败可显式抛 `PluginError("busy", "稍后重试", retryable=True)`。`retryable=false` 表示无法迁移，`true` 表示稍后再试。**不要在日志、异常消息或测试输出中包含密钥**。用测试辅助验证迁移时可调用 `await test.migrate_config("instance", 1, {"uid": "42"})`。
+
 ### 错误和页面
 
 从 SDK 0.1.5 起，插件协议的 HTTP 状态码仅辅助诊断。**错误类型以错误体的 `code` 为准，只有 `retryable: true` 才允许宿主按策略重试**，不能只凭 5xx 判断是否重试。
@@ -228,7 +286,7 @@ RUN SETUPTOOLS_SCM_PRETEND_VERSION="$PLUGIN_VERSION" pip install --no-cache-dir 
 CMD ["uvicorn", "my_plugin.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-基础镜像包含 SDK、服务依赖和 pip，工作目录 `/plugin`。插件包声明兼容版本 `pushikoo-sdk[server]>=0.1,<0.2`；不要覆盖镜像内 Playwright 版本。用 `.dockerignore` 排除 `.git`、`.env*`、`.venv`、私有测试配置、数据和登录态。
+基础镜像包含 SDK、服务依赖和 pip，工作目录 `/plugin`。插件包声明兼容版本 `pushikoo-sdk[server]>=0.2,<0.3`；不要覆盖镜像内 Playwright 版本。用 `.dockerignore` 排除 `.git`、`.env*`、`.venv`、私有测试配置、数据和登录态。
 
 插件仓库的 `.github/workflows/image.yml`：
 
@@ -243,7 +301,7 @@ permissions:
   packages: write
 jobs:
   image:
-    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.5
+    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.2.0
     with:
       allow-push: true
       test-compose: ci/compose.yaml
@@ -259,6 +317,8 @@ jobs:
 
 首次推送 GHCR 时偶尔会在镜像层上传后返回 `denied`，只留下没有 tag 的子清单。从 workflow v0.1.2 起，失败时分别等待 5、15、30 秒重推同一本地镜像，不重新调用插件或重复投递。仍失败则任务报错。先查 job 日志是否有 `Packages: write`、包的 Manage Actions access 是否允许调用仓库写入以及源仓库是否关联正确。使用旧版本时可重跑失败的 image job。不要因为一次瞬时错误扩大组织权限。
 
+一致性工具会对两个 scope 的当前配置各调用两次 `/config/migrate`，校验输出 Schema 和幂等性。可在 fixture 的 `migrations` 数组中加旧版用例，每项含 `scope`、`from_version`、`config` 和可选的完整预期值 `expected`。参考 [示例 Getter](examples/getter.py) 和 [测试数据](examples/fixture.json)：插件级补默认值，实例级将 `salutation` 改名为 `greeting`。只提交虚构的测试数据。
+
 ## SDK 维护
 
 ```bash
@@ -269,8 +329,8 @@ uv run pytest -q
 uv run python tests/markdown-tests/run.py
 uv run scripts/conformance.py /path/to/Pushikoo/protocol
 uv build
-docker build --target standard --build-arg SDK_VERSION=0.1.5 -t plugin-base:py3.12 .
-docker build --target playwright --build-arg SDK_VERSION=0.1.5 -t plugin-base:py3.12-playwright .
+docker build --target standard --build-arg SDK_VERSION=0.2.0 -t plugin-base:py3.12 .
+docker build --target playwright --build-arg SDK_VERSION=0.2.0 -t plugin-base:py3.12-playwright .
 ```
 
 协议来源见 `protocol/REVISION`。升级时同步两个 YAML、测试 JSON、两个 workflow 中固定的上游提交和来源说明，运行 `uv run scripts/generate.py` 并复查差异。生成器只处理当前协议的 OpenAPI 子集。CI 对照固定上游逐文件比较，使用独立锁文件运行官方一致性工具。发布 `vX.Y.Z` tag 后 `package.yml` 用 hatch-vcs 生成版本，PyPI Trusted Publishing（无 environment）与两个 GHCR 基础镜像独立发布。

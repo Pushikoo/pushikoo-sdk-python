@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from .errors import ActionRequired, PluginError
 from .models import Author, Dropped, Error, Fetched, FetchError, Gone, Message
 from .plugin import Getter, Plugin, Processer, Pusher
+from .protocol import PROTOCOL_VERSION
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -17,6 +18,7 @@ def create_app(plugin: Plugin) -> "FastAPI":
 
 
 __all__ = [
+    "PROTOCOL_VERSION",
     "ActionRequired",
     "Author",
     "Dropped",

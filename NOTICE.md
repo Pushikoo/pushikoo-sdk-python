@@ -1,7 +1,7 @@
-# Sources and changes (2026-12-21)
+# Sources and changes (2026-12-22)
 
 The SDK is licensed under AGPL-3.0-only. Protocol snapshot:
-[Pushikoo/Pushikoo@266437171bcda6c3883efe9b9d15d3e69eeaa799](https://github.com/Pushikoo/Pushikoo/tree/266437171bcda6c3883efe9b9d15d3e69eeaa799/protocol).
+[Pushikoo/Pushikoo@f424e770cb09b7fe5d2c15cd12ecb0b1ecdf6f7a](https://github.com/Pushikoo/Pushikoo/tree/f424e770cb09b7fe5d2c15cd12ecb0b1ecdf6f7a/protocol).
 
 - protocol/*.yaml and tests/markdown-tests/profile.json are unmodified snapshots. models.py is generated from both specifications.
 - src/pushikoo_sdk/markdown/dialect.py is the shared dialect. formatting.py adapts markdown-tests/prototype.py for package imports, escaped text edits, HTML blocks and token serialization. tests/markdown-tests/run.py adapts the P1 acceptance runner to use the SDK.

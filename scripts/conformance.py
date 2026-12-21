@@ -54,9 +54,12 @@ def main():
                         url,
                         "--port",
                         str(host),
-                        "--fixture",
-                        "examples/fixture.json",
-                        "--allow-push",
+                        *(
+                            ["--fixture", "examples/fixture.json"]
+                            if role == "getter"
+                            else []
+                        ),
+                        *(["--allow-push"] if role == "pusher" else []),
                     ],
                     check=True,
                     env=env,

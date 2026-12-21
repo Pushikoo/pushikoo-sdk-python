@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   license: {name: AGPL-3.0-only, url: https://www.gnu.org/licenses/agpl-3.0.html}
   description: |
-    Protocol 1. Every plugin serves manifest, health and only the operations of its one role.
+    Protocol 1.0.0. Every plugin serves manifest, health, config migration and one role.
     Authenticate every call with the session from registration. Ignore unknown object fields.
     On 401 the host marks this plugin unknown until registration. The host serializes calls
     per instance (one lock spans list and fetch). See markdown.md for pushikoo-md-1.
@@ -45,6 +45,27 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        default: {$ref: '#/components/responses/Failure'}
+  /config/migrate:
+    post:
+      operationId: migrateConfig
+      summary: Migrate one configuration to the manifest's config_version
+      description: |
+        Available for every role after registration. No context. Idempotent and side-effect
+        free. Input and output include secrets. Never log either or include values in errors.
+        The host validates the complete replacement document, without backfilling old keys.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MigrateConfigRequest'}
+      responses:
+        '200':
+          description: Complete configuration for the current schema and requested scope
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MigrateConfigResponse'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         default: {$ref: '#/components/responses/Failure'}
   /getter/list:
@@ -149,7 +170,9 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Failure:
-      description: Whole-call failure (4xx or 5xx)
+      description: |
+        Whole-call failure (4xx or 5xx).
+        HTTP 503 仅表示插件正在 drain（错误码 `draining`）；是否重试以错误体中的 `code` 和 `retryable` 为准，不能只根据 HTTP 状态码判断。SDK 的映射：可重试错误 502、不可重试 400、鉴权 401。
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
@@ -160,6 +183,18 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/MessageRequest'}
   schemas:
+    MigrateConfigRequest:
+      type: object
+      required: [scope, from_version, config]
+      properties:
+        scope: {type: string, enum: [plugin, instance]}
+        from_version: {type: integer, minimum: 1}
+        config: {type: object}
+    MigrateConfigResponse:
+      type: object
+      required: [config]
+      properties:
+        config: {type: object}
     Identifier:
       type: string
       minLength: 1
@@ -199,13 +234,14 @@ components:
         against these schemas, not against the protocol's unknown-field rule.
     Manifest:
       type: object
-      required: [name, version, role, config_schema, instance_config_schema, ui, default_timeout_seconds]
+      required: [name, version, role, config_version, config_schema, instance_config_schema, ui, default_timeout_seconds]
       properties:
         name:
           $ref: '#/components/schemas/Identifier'
           description: Stable plugin name, the distribution name for migrated plugins, not the old entry point
         version: {type: string, minLength: 1}
         role: {type: string, enum: [getter, processer, pusher]}
+        config_version: {type: integer, minimum: 1, description: Shared revision of both configuration schemas}
         config_schema: {$ref: '#/components/schemas/ConfigSchema'}
         instance_config_schema: {$ref: '#/components/schemas/ConfigSchema'}
         ui: {type: boolean, description: Provides HTTP pages under /ui/}

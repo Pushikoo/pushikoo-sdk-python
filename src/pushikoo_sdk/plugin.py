@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel
 
@@ -51,10 +51,20 @@ def _schema(model: type[BaseModel]) -> dict:
 class Plugin(ABC):
     name: ClassVar[str]
     version: ClassVar[str]
+    CONFIG_VERSION: ClassVar[int] = 1
     config_model: ClassVar[type[BaseModel]] = EmptyConfig
     instance_config_model: ClassVar[type[BaseModel]] = EmptyConfig
     default_timeout_seconds: ClassVar[float] = 60
     ui: Any = None  # FastAPI APIRouter
+
+    def migrate_config(
+        self,
+        scope: Literal["plugin", "instance"],
+        from_version: int,
+        config: dict[str, Any],
+    ) -> Result[dict[str, Any]]:
+        """Return current config without I/O. The SDK fills defaults and validates."""
+        return config
 
     def manifest(self) -> Manifest:
         roles = [
@@ -72,6 +82,7 @@ class Plugin(ABC):
             name=self.name,
             version=self.version,
             role=roles[0],
+            config_version=self.CONFIG_VERSION,
             config_schema=_schema(self.config_model),
             instance_config_schema=_schema(self.instance_config_model),
             ui=self.ui is not None,

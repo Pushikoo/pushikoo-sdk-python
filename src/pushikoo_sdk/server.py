@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException
 from .context import CallContext
 from .errors import PluginError
 from .host import Host, Settings
+from .migration import validate_config
 from .models import (
     Call,
     Dropped,
@@ -27,6 +28,8 @@ from .models import (
     Ids,
     ListRequest,
     MessageRequest,
+    MigrateConfigRequest,
+    MigrateConfigResponse,
     Processed,
     Pushed,
 )
@@ -47,6 +50,13 @@ def failure(status: int, code: str, message: str, retryable=False):
 
 def draining():
     return failure(503, "draining", "Plugin restarting", True)
+
+
+async def _call(method, *args):
+    if inspect.iscoroutinefunction(method):
+        return await method(*args)
+    result = await run_in_threadpool(method, *args)
+    return await result if inspect.isawaitable(result) else result
 
 
 def validate_partition(ids: list[str], results: FetchResponse):
@@ -162,10 +172,7 @@ def build_app(
                 raise PluginError(
                     "invalid_config", "Configuration validation failed"
                 ) from None
-            if inspect.iscoroutinefunction(method):
-                return await method(ctx, *args)
-            result = await run_in_threadpool(method, ctx, *args)
-            return await result if inspect.isawaitable(result) else result
+            return await _call(method, ctx, *args)
 
     @app.get("/manifest")
     async def describe():
@@ -174,6 +181,33 @@ def build_app(
     @app.get("/health")
     async def health():
         return Health()
+
+    @app.post("/config/migrate")
+    async def migrate(payload: MigrateConfigRequest) -> MigrateConfigResponse:
+        if payload.from_version > manifest.config_version:
+            raise PluginError(
+                "invalid_config_version", "Cannot migrate from a newer version"
+            )
+        if payload.scope == "plugin":
+            model, schema = plugin.config_model, manifest.config_schema
+        else:
+            model, schema = (
+                plugin.instance_config_model,
+                manifest.instance_config_schema,
+            )
+        try:
+            config = await _call(
+                plugin.migrate_config,
+                payload.scope,
+                payload.from_version,
+                payload.config,
+            )
+        except ValueError:
+            raise PluginError(
+                "invalid_config", "Configuration migration failed"
+            ) from None
+        result = await run_in_threadpool(validate_config, model, schema, config)
+        return MigrateConfigResponse(config=result)
 
     if plugin.ui is not None:
         app.include_router(plugin.ui, prefix="/ui")

@@ -11,14 +11,21 @@ from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI, Form, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 
 from .host import Settings
-from .models import Heartbeat, Message, Registration
+from .models import Heartbeat, Incompatible, Message, Registration
+from .protocol import PROTOCOL_VERSION, compatible
 from .server import build_app
 
 
 class FakeHost:
-    def __init__(self):
+    def __init__(
+        self,
+        *,
+        protocol_version: str = PROTOCOL_VERSION,
+    ):
+        self.protocol_version = protocol_version
         self.boot_id = str(uuid4())
         self.token = None
         self.registrations = []
@@ -40,15 +47,20 @@ class FakeHost:
         async def register(payload: Registration):
             if payload.join_secret != self.secret:
                 return Response(status_code=401)
-            if payload.protocol != 1:
-                return Response(status_code=409)
+            if not compatible(payload.protocol_version, local=self.protocol_version):
+                error = Incompatible(
+                    message="Protocol mismatch", protocol_version=self.protocol_version
+                )
+                return JSONResponse(
+                    error.model_dump(exclude_none=True), status_code=409
+                )
             self.registrations.append(payload)
             self.token = secrets.token_urlsafe()
             return {
                 "session_token": self.token,
                 "host": {
                     "host_version": "test",
-                    "protocol": 1,
+                    "protocol_version": self.protocol_version,
                     "host_boot_id": self.boot_id,
                     "markdown": "pushikoo-md-1",
                     "max_upload_bytes": 52428800,
@@ -94,6 +106,15 @@ class PluginClient:
         self.app = app
         self.host = host
         self.client = client
+
+    async def migrate_config(
+        self, scope: str, from_version: int, config: dict
+    ) -> httpx.Response:
+        return await self.client.post(
+            "/config/migrate",
+            json={"scope": scope, "from_version": from_version, "config": config},
+            headers={"Authorization": "Bearer " + self.host.token},
+        )
 
     async def call(self, path: str, *, context=None, **payload) -> httpx.Response:
         raw = {

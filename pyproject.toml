@@ -13,6 +13,7 @@ description = "Python SDK and Markdown tools for Pushikoo HTTP plugins"
 readme = "README.md"
 dependencies = [
     "pydantic>=2.11,<3",
+    "semver>=3,<4",
     "markdown-it-py==4.4.0",
     "mdit-py-plugins==0.8.0",
     "mdformat==1.0.0",
@@ -20,7 +21,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-server = ["fastapi>=0.115", "httpx>=0.28,<1", "uvicorn>=0.34", "python-multipart>=0.0.20"]
+server = [
+    "fastapi>=0.115", "httpx>=0.28,<1", "uvicorn>=0.34", "python-multipart>=0.0.20",
+    "jsonschema>=4.23,<5", "referencing>=0.35,<1",
+]
 playwright = ["playwright>=1.50,<2"]
 
 [project.urls]
