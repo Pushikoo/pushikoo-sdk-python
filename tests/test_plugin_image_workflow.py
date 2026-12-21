@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,29 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/plugin-image.yml"
 
 
-def _runner(tmp_path: Path, **overrides):
+def _bash() -> Path:
+    if os.name == "nt":
+        # PowerShell often resolves System32/bash.exe (the WSL launcher). The
+        # mocks and the Git checkout need a shell sharing the Windows filesystem.
+        cygpath = shutil.which("cygpath")
+        git = shutil.which("git")
+        candidates = []
+        if cygpath:  # Git Bash already on PATH
+            candidates.append(Path(cygpath).parent)
+        if git:  # PowerShell with only Git/cmd on PATH
+            candidates.append(Path(git).resolve().parents[1] / "usr/bin")
+        for directory in candidates:
+            bash = directory / "bash.exe"
+            if bash.is_file() and (directory / "cygpath.exe").is_file():
+                return bash
+        pytest.skip("Workflow tests require Git Bash and cygpath, not the WSL launcher")
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("Bash is required for workflow shell tests")
+    return Path(bash)
+
+
+def _runner(tmp_path: Path, bash: Path, **overrides):
     spec = yaml.safe_load(WORKFLOW.read_text(encoding="utf8"))
     job = spec["jobs"]["plugin"]
     step = next(s for s in job["steps"] if s.get("name") == "Run protocol checks")
@@ -24,15 +47,18 @@ def _runner(tmp_path: Path, **overrides):
     event_log = tmp_path / "docker.jsonl"
     docker = scripts / "docker"
     docker.write_text(
-        "#!/usr/bin/env python3\n"
+        "#!/usr/bin/env python\n"
         "import json, os, sys\n"
         "with open(os.environ['DOCKER_LOG'], 'a', encoding='utf8') as f:\n"
         " f.write(json.dumps(sys.argv[1:])+'\\n')\n",
         encoding="utf8",
+        newline="\n",
     )
     docker.chmod(0o755)
     openssl = scripts / "openssl"
-    openssl.write_text("#!/bin/sh\nprintf 'temporary-secret\\n'\n", encoding="utf8")
+    openssl.write_text(
+        "#!/bin/sh\nprintf 'temporary-secret\\n'\n", encoding="utf8", newline="\n"
+    )
     openssl.chmod(0o755)
     fixture = {"message": {"source_id": "mock", "body": "test"}}
     compose = (
@@ -62,23 +88,28 @@ def _runner(tmp_path: Path, **overrides):
     )
     workspace_for_shell = str(workspace.resolve())
     runner_temp_for_shell = str(runner_temp.resolve())
-    cygpath = shutil.which("cygpath")
-    if cygpath:
-        workspace_for_shell = subprocess.run(
-            [cygpath, "-u", workspace_for_shell],
+    if os.name == "nt":
+        workspace_for_shell, runner_temp_for_shell = subprocess.run(
+            [
+                bash.with_name("cygpath.exe"),
+                "-u",
+                workspace_for_shell,
+                runner_temp_for_shell,
+            ],
             check=True,
             capture_output=True,
-            text=True,
-        ).stdout.strip()
-        runner_temp_for_shell = subprocess.run(
-            [cygpath, "-u", runner_temp_for_shell],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
+            encoding="utf-8",
+        ).stdout.splitlines()
     env = {
         **os.environ,
-        "PATH": str(scripts) + os.pathsep + os.environ["PATH"],
+        "PATH": os.pathsep.join(
+            (
+                str(scripts),
+                str(Path(sys.executable).parent),
+                str(bash.parent),
+                os.environ["PATH"],
+            )
+        ),
         "GITHUB_WORKSPACE": workspace_for_shell,
         "RUNNER_TEMP": runner_temp_for_shell,
         "DOCKER_LOG": str(event_log),
@@ -91,25 +122,27 @@ def _runner(tmp_path: Path, **overrides):
         "FIXTURE": "",
     }
     env.update(overrides)
-    return spec, step["run"], workspace, runner_temp, event_log, env
+    return step["run"], workspace, runner_temp, event_log, env
 
 
 def _run(tmp_path, **overrides):
-    spec, script, workspace, runner_temp, event_log, env = _runner(
-        tmp_path, **overrides
+    bash = _bash()
+    script, workspace, runner_temp, event_log, env = _runner(
+        tmp_path, bash, **overrides
     )
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("Bash is required for workflow shell tests")
     result = subprocess.run(
         [bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
         cwd=workspace,
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     events = (
-        [json.loads(line) for line in event_log.read_text().splitlines()]
+        [
+            json.loads(line)
+            for line in event_log.read_text(encoding="utf-8").splitlines()
+        ]
         if event_log.exists()
         else []
     )
