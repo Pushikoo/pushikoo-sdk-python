@@ -232,7 +232,7 @@ permissions:
   packages: write
 jobs:
   image:
-    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.3
+    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.1.4
     with:
       allow-push: true
       test-compose: ci/compose.yaml

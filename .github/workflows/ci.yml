@@ -10,11 +10,11 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: '0.13.8'
       - run: |
@@ -29,7 +29,7 @@ jobs:
           uv venv /tmp/md
           uv pip install --python /tmp/md/bin/python dist/*.whl
           /tmp/md/bin/python -c 'from pushikoo_sdk.markdown import to_html; print(to_html("**OK**"))'
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Pushikoo/Pushikoo
           ref: 266437171bcda6c3883efe9b9d15d3e69eeaa799
