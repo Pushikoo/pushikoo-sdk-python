@@ -128,6 +128,11 @@ class Host:
                 self.session = Registered.model_validate(payload)
                 self.incompatible = False
                 self.ready.set()
+                logger.info(
+                    "Registered with host version=%s protocol=%s",
+                    self.session.host.host_version,
+                    self.session.host.protocol_version,
+                )
             else:
                 session = self.session
                 beat = Heartbeat(
@@ -148,9 +153,10 @@ class Host:
         except (httpx.HTTPError, ValueError, PluginError) as exc:
             delay = self._delay
             self._delay = min(delay * 2, 15 if self.session else 60)
-            logger.warning(
-                "Host exchange failed (%s), retry in %ss", type(exc).__name__, delay
-            )
+            reason = type(exc).__name__
+            if isinstance(exc, httpx.HTTPStatusError):
+                reason = f"HTTP {exc.response.status_code}"
+            logger.warning("Host exchange failed (%s), retry in %ss", reason, delay)
             return delay
         self._delay = 1
         return 15

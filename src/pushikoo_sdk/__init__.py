@@ -12,8 +12,10 @@ if TYPE_CHECKING:
 
 
 def create_app(plugin: Plugin) -> "FastAPI":
+    from .logs import configure
     from .server import build_app
 
+    configure(type(plugin).__module__.partition(".")[0])
     return build_app(plugin)
 
 

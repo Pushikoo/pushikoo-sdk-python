@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import logging
 import re
+import time
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 
@@ -13,6 +14,7 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
+from . import logs
 from .context import CallContext
 from .errors import PluginError
 from .host import Host, Settings
@@ -104,6 +106,24 @@ def build_app(
     app = FastAPI(lifespan=lifespan, openapi_url=None, redirect_slashes=False)
 
     @app.middleware("http")
+    async def access(request: Request, call_next):
+        path = request.url.path
+        started = time.monotonic()
+        token = logs.current.set({})
+        try:
+            response = await gate(request, call_next)
+            if path != "/health" or response.status_code >= 400:
+                logger.info(
+                    "%s %s %d %.1fms",
+                    request.method,
+                    path,
+                    response.status_code,
+                    (time.monotonic() - started) * 1000,
+                )
+            return response
+        finally:
+            logs.current.reset(token)
+
     async def gate(request: Request, call_next):
         host = app.state.host
         if not host.authorized(request.headers.get("authorization", "")):
@@ -123,7 +143,12 @@ def build_app(
         try:
             return await call_next(request)
         except Exception as exc:
-            logger.error("Unhandled plugin exception: %s", type(exc).__name__)
+            # Not exc_info: a plugin with its own formatter would print the message.
+            logger.error(
+                "Unhandled plugin exception: %s",
+                type(exc).__name__,
+                extra={"locations": logs.exception_summary(exc)},
+            )
             return failure(500, "internal_error", "Plugin execution failed")
 
     @app.exception_handler(Draining)
@@ -148,6 +173,8 @@ def build_app(
 
     async def invoke(payload, operation, method, *args):
         raw = payload.context
+        if (record := logs.current.get()) is not None:
+            record["call_id"] = raw.call_id
         host = app.state.host
         if raw.deadline <= datetime.now(UTC):
             raise PluginError("deadline_exceeded", "Call deadline already passed")

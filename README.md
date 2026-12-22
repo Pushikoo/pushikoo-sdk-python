@@ -234,6 +234,22 @@ app = create_app(Example())
 
 钩子只返回配置字典，不要再包一层 `config`。输出不合法时 SDK 返回不可重试的错误；临时失败可显式抛 `PluginError("busy", "稍后重试", retryable=True)`。`retryable=false` 表示无法迁移，`true` 表示稍后再试。**不要在日志、异常消息或测试输出中包含密钥**。用测试辅助验证迁移时可调用 `await test.migrate_config("instance", 1, {"uid": "42"})`。
 
+### 日志
+
+`create_app` 会把插件容器的输出统一成每行一个 JSON，字段为 `timestamp`、`level`、`logger`、`message`；处理调用期间还带 `call_id`，与主程序日志、执行记录里的调用编号一致。插件照常使用标准库即可，不用自己配置：
+
+```python
+import logging
+
+logger = logging.getLogger(__name__)
+logger.info("已读取 %d 条", 3)
+```
+
+- 插件自己的包和 SDK 从 INFO 开始输出，第三方库只输出 WARNING 以上，因为它们的普通日志可能带有含令牌的完整 URL。
+- 用 `exc_info=True` 记录异常时只输出异常类型和代码位置，不输出异常消息。未处理的异常由 SDK 自动这样记录。
+- `message` 会原样输出，不要写入密钥、完整 URL 或配置值。
+- 创建应用前已经自行配置过根日志的，SDK 不再改动。
+
 ### 错误和页面
 
 从 SDK 0.1.5 起，插件协议的 HTTP 状态码仅辅助诊断。**错误类型以错误体的 `code` 为准，只有 `retryable: true` 才允许宿主按策略重试**，不能只凭 5xx 判断是否重试。
