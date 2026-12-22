@@ -201,11 +201,26 @@ def format_message(
         if footer is None
         else footer(message)
     )
-    result = "\n\n".join(part for part in (rendered_header, message.body) if part)
+    # mdformat appends a source-only line ending. It must not change the
+    # Template.v1 boundary when the host has normalized the body first.
+    body = message.body.rstrip("\r\n")
+    body_parts = split_images(message.body)
+    result = "\n\n".join(part for part in (rendered_header, body) if part)
     if rendered_footer:
-        body_parts = split_images(message.body)
-        separator = (
-            "  \n" if body_parts and isinstance(body_parts[-1], Image) else "\n\n"
-        )
-        result = result + separator + rendered_footer if result else rendered_footer
+        if not body_parts:
+            separator = "\n\n&#10;" if result else "&#10;"
+        elif isinstance(body_parts[-1], Image):
+            separator = "  \n"
+        elif isinstance(body_parts[-1], Text):
+            text = body_parts[-1].text
+            trailing = len(text) - len(text.rstrip("\n"))
+            if trailing:
+                # Complete a source hardbreak before adding the Template.v1
+                # footer break; escaped literal newlines need only the latter.
+                separator = "\n  \n" if body.endswith(("  ", "\\")) else "  \n"
+            else:
+                separator = "\n\n"
+        else:
+            separator = "\n\n"
+        result = result + separator + rendered_footer
     return result

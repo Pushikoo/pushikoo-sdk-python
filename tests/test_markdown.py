@@ -133,3 +133,66 @@ def test_template_after_trailing_image():
         md.Image("https://example.com/image.png", "alt"),
         md.Text("\nSam · 20:00"),
     ]
+
+
+@pytest.mark.parametrize("formatted", [False, True], ids=("raw", "format-once"))
+def test_template_trailing_image_ignores_source_formatting_newline(formatted):
+    body = "text\n\n![alt](https://example.com/image.png)"
+    if formatted:
+        body = md.format_once(body)
+    message = Message(
+        source_id="1",
+        ts="2026-12-21T12:00:00Z",
+        body=body,
+        author={"name": "Sam"},
+    )
+    assert md.split_images(md.format_message(message, timezone="Asia/Shanghai")) == [
+        md.Text("text\n\n"),
+        md.Image("https://example.com/image.png", "alt"),
+        md.Text("\nSam · 20:00"),
+    ]
+
+
+@pytest.mark.parametrize("newlines", range(4))
+def test_template_adds_footer_break_after_literal_trailing_newlines(newlines):
+    message = Message(
+        source_id="1",
+        ts="2026-12-21T12:00:00Z",
+        body=md.escape("body" + "\n" * newlines),
+        author={"name": "Sam"},
+    )
+    expected_breaks = max(newlines, 1) + 1
+    assert md.to_text(md.format_message(message, timezone="Asia/Shanghai")) == (
+        "body" + "\n" * expected_breaks + "Sam · 20:00"
+    )
+
+
+def test_template_custom_callbacks_empty_body_and_image_only():
+    empty = Message(source_id="1", ts="2026-12-21T12:00:00Z", body="")
+    assert (
+        md.to_text(
+            md.format_message(empty, header=lambda _: "", footer=lambda _: "done")
+        )
+        == "\ndone"
+    )
+
+    titled = empty.model_copy(update={"title": "Title"})
+    assert (
+        md.to_text(md.format_message(titled, footer=lambda _: "done"))
+        == "Title\n\n\ndone"
+    )
+
+    image = empty.model_copy(update={"body": "![alt](https://example.com/image.png)\n"})
+    rendered = md.format_message(image, header=lambda _: "", footer=lambda _: "done")
+    assert md.split_images(rendered) == [
+        md.Image("https://example.com/image.png", "alt"),
+        md.Text("\ndone"),
+    ]
+
+    plain = empty.model_copy(update={"body": md.format_once("body")})
+    assert (
+        md.to_text(
+            md.format_message(plain, header=lambda _: "head", footer=lambda _: "done")
+        )
+        == "head\n\nbody\n\ndone"
+    )
