@@ -235,7 +235,7 @@ async def login():
 Posts.ui = pages
 ```
 
-The host serves `/ui/login` at `/plugins/<name>/ui/login`. Use relative links. WebSockets are not supported. `pushikoo_sdk.context.data_dir(request.app.state.data_root)` returns the same directory as `ctx.plugin_dir`.
+The host serves `/ui/login` at `/plugins/<name>/ui/login` to signed-in users only; a signed-out browser is sent to the login page and back, so `action_url` can point there. Use relative links. WebSockets are not supported. `pushikoo_sdk.context.data_dir(request.app.state.data_root)` returns the same directory as `ctx.plugin_dir`.
 
 ## Logs
 
