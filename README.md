@@ -111,7 +111,13 @@ class Console(Pusher):
 app = create_app(Console())
 ```
 
-SDK 不替 pusher 渲染或发送消息。插件在 `push(ctx, message)` 中自行调用 `format_message()`、`split_images()` 或 `to_text()`，完成实际 I/O，并在成功后返回 `None`。`POST /pusher/push` 的成功响应固定为 `{"result":"ok"}`；推送超时的结果不确定，主程序不会自动重发。
+SDK 不替 pusher 渲染或发送消息。插件在 `push(ctx, message)` 中自行调用 `format_message()`、`split_images()` 或 `to_text()`，完成实际 I/O，并在成功后返回 `None`。`POST /pusher/push` 的成功响应固定为 `{"result":"ok"}`。
+
+pusher 必须按实际投递结果选择错误标记：
+
+- 确定没有送达（连接没有建立、平台明确拒绝、发送前就失败）且稍后可能恢复：`PluginError(..., retryable=True)`。
+- 请求可能已经交给平台但没有得到明确答复（读超时、发送途中断线、无法识别的响应、没有业务码的 HTTP 5xx）：`PluginError("push_uncertain", ..., retryable=False)`。主程序按不确定处理，绝不自动重发，由用户核实后重发或忽略。
+- 明确拒绝且重试无用：`retryable=False`。
 
 ## 运行和配置
 
@@ -235,8 +241,8 @@ app = create_app(Example())
 | HTTP | SDK 返回条件 |
 |---|---|
 | 503 | 仅看门狗进入 drain：`/health` 和新调用返回 `code: draining` |
-| 502 | 可重试的业务或上游错误：`PluginError(..., retryable=True)`，不影响插件健康状态 |
-| 400 | 不可重试的 `PluginError`，如配置、业务参数错误或 `ActionRequired` |
+| 502 | 可重试的业务或上游错误：`PluginError(..., retryable=True)`（包括默认 `retryable=True` 的 `ActionRequired`），不影响插件健康状态 |
+| 400 | 不可重试的 `PluginError`，如配置、业务参数错误或 `ActionRequired(..., retryable=False)` |
 | 401 | 缺少或无效的会话凭据，鉴权先于 drain 检查 |
 
 业务错误请抛 `PluginError`，而不是透传上游 HTTP 状态码。直接抛 `HTTPException(503)` 会被 SDK 转为 502，但仍是 `http_error`、`retryable: false`。请求体结构校验失败仍返回 422。Getter 的部分失败仍以 HTTP 200 返回逐 ID 的 `FetchError`。
@@ -260,7 +266,7 @@ Posts.ui = pages  # 在 create_app 前；路径会自动加 /ui
 # raise PluginError('rate_limited', '上游限流', retryable=True)
 ```
 
-主程序反代 `/plugins/{name}/ui/login` 到 `/ui/login`；例如 `X-Forwarded-Prefix: /plugins/demo` 会设置 ASGI `root_path`。页面用相对链接，不使用 WebSocket。错误消息会给用户看，请勿附带密钥。意外异常统一返回无异常详情的 500，不默认重试；`action_required` 无 URL 也能告警。推送超时可能已经送达，不要自行盲重发。
+`ActionRequired` 的 `retryable` 默认为 `True`，表示用户完成页面提示的操作后可以重试；不可重试时显式传入 `retryable=False`。`action_required` 无 URL 也能告警。主程序反代 `/plugins/{name}/ui/login` 到 `/ui/login`；例如 `X-Forwarded-Prefix: /plugins/demo` 会设置 ASGI `root_path`。页面用相对链接，不使用 WebSocket。错误消息会给用户看，请勿附带密钥。意外异常统一返回无异常详情的 500，不默认重试；推送超时等无法确认是否送达的情况必须使用 `push_uncertain`，不要自行盲重发。
 
 ### 文件
 

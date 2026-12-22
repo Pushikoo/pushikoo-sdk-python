@@ -116,6 +116,12 @@ class Demo(Getter):
             raise RuntimeError("do not disclose")
         if ids[0] == "d":
             return [Gone(id="d")]
+        if ids[0] == "f":
+            raise ActionRequired(
+                "blocked",
+                ctx.public_ui_url + "login" if ctx.public_ui_url else None,
+                retryable=False,
+            )
         return [
             Fetched(
                 id=ids[0],
@@ -184,14 +190,22 @@ async def test_errors_and_partition():
             return await test.call("/getter/fetch", context={**CTX, **context}, ids=ids)
 
         login = await fetch("a", public_ui_url="https://site/ui/")
-        assert login.status_code == 400
+        assert login.status_code == 502
         assert login.json() == {
             "code": "action_required",
             "message": "login",
-            "retryable": False,
+            "retryable": True,
             "action_url": "https://site/ui/login",
         }
         assert "action_url" not in (await fetch("a")).json()
+        blocked = await fetch("f", public_ui_url="https://site/ui/")
+        assert blocked.status_code == 400
+        assert blocked.json() == {
+            "code": "action_required",
+            "message": "blocked",
+            "retryable": False,
+            "action_url": "https://site/ui/login",
+        }
         assert "do not disclose" not in (await fetch("c")).text
         assert (await fetch("d", "e")).status_code == 500
         assert (await fetch("d", "d")).status_code == 422

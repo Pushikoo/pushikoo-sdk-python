@@ -19,5 +19,13 @@ class PluginError(Exception):
 
 
 class ActionRequired(PluginError):
-    def __init__(self, message: str, action_url: str | None = None):
-        super().__init__("action_required", message, action_url=action_url)
+    def __init__(
+        self,
+        message: str,
+        action_url: str | None = None,
+        *,
+        retryable: bool = True,
+    ):
+        super().__init__(
+            "action_required", message, retryable=retryable, action_url=action_url
+        )
