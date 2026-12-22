@@ -1,17 +1,17 @@
 # Pushikoo Python SDK
 
-Python 3.12 · [HTTP 协议 1.0.0](https://github.com/Pushikoo/Pushikoo/tree/f424e770cb09b7fe5d2c15cd12ecb0b1ecdf6f7a/protocol) · AGPL-3.0-only（[来源和测试数据许可](NOTICE.md)）
+Python 3.12 · [HTTP 协议 1.0.0](https://github.com/Pushikoo/Pushikoo/tree/4037be902dde6b71323d1153aa4bf0f7d9a4f5a5/protocol) · AGPL-3.0-only（[来源和测试数据许可](NOTICE.md)）
 
 插件是独立 HTTP 服务，一份镜像、一个进程、一个角色。插件作者实现业务方法，不需要实现注册、鉴权或心跳。主程序可单独安装 Markdown 和协议模型，无需 FastAPI。
 
 ```bash
-uv add 'pushikoo-sdk[server]==0.2.0'  # 插件；含 FastAPI、uvicorn、httpx
-# 只需模型和 Markdown：pip install pushikoo-sdk==0.2.0
+uv add 'pushikoo-sdk[server]==0.3.0'  # 插件；含 FastAPI、uvicorn、httpx
+# 只需模型和 Markdown：pip install pushikoo-sdk==0.3.0
 ```
 
 ## 协议版本与可选特性
 
-SDK **0.2.0** 实现 HTTP 协议 **1.0.0**，可从 `pushikoo_sdk.PROTOCOL_VERSION` 读取。协议版本、宿主软件版本、插件包版本和配置版本相互独立。注册请求和响应的 `host` 能力表都必须带完整的 `protocol_version` 字符串，不再发送或接受仅有整数 `protocol` 的旧注册格式。请配套升级宿主与插件；换 workflow 引用不能替代升级运行时依赖。
+SDK **0.3.0** 实现 HTTP 协议 **1.0.0**，可从 `pushikoo_sdk.PROTOCOL_VERSION` 读取。协议版本、宿主软件版本、插件包版本和配置版本相互独立。注册请求和响应的 `host` 能力表都必须带完整的 `protocol_version` 字符串，不再发送或接受仅有整数 `protocol` 的旧注册格式。请配套升级宿主与插件；换 workflow 引用不能替代升级运行时依赖。
 
 - MAJOR：不兼容变更。注册只比较 MAJOR；不匹配时不建立会话，SDK 标记不兼容并每 5 分钟重试。
 - MINOR：向后兼容的增量。相同 MAJOR 时，新旧 MINOR 均可注册。判断宿主特性时优先读对应能力字段；没有独立能力字段才按引入它的 MINOR 判断。
@@ -69,7 +69,7 @@ app = create_app(Posts())
 - `Gone(id='c')`：已删除或确实不存在，不能把列表缓存未命中当作删除。
 - `FetchError(id='d', error=Error(code='busy', message='稍后重试', retryable=True))`：单项失败。
 
-完整示例见 [examples/getter.py](examples/getter.py)。消息时间必须带时区；可选元数据 `title`、`author`（`Author(id=..., name=...)`）、`urls`、`extra`，正文 `body` 是 Markdown，不要重复写标题。
+完整示例见 [examples/getter.py](examples/getter.py)。消息时间必须带时区；可选元数据 `title`、`author`（`Author(id=..., name=...)`）、`details`（仅展示的有序字符串）、`urls`、`extra`，正文 `body` 是 Markdown，不要重复写标题。
 
 ### Processer
 
@@ -101,14 +101,17 @@ from pushikoo_sdk.markdown import format_message, to_text
 
 class Console(Pusher):
     name = "pushikoo-example-pusher"
-    version = "0.1.0"
+    version = "0.3.0"
 
     def push(self, ctx, message):
-        print(to_text(format_message(message)))  # 仅测试；实际投递成功后返回 None
+        text = to_text(format_message(message, timezone=ctx.timezone))
+        print(text)  # 仅测试；实际投递成功后返回 None
 
 
 app = create_app(Console())
 ```
+
+SDK 不替 pusher 渲染或发送消息。插件在 `push(ctx, message)` 中自行调用 `format_message()`、`split_images()` 或 `to_text()`，完成实际 I/O，并在成功后返回 `None`。`POST /pusher/push` 的成功响应固定为 `{"result":"ok"}`；推送超时的结果不确定，主程序不会自动重发。
 
 ## 运行和配置
 
@@ -152,7 +155,7 @@ Posts.default_timeout_seconds = 120
 
 省略任一模型时对应配置默认为空对象。SDK 从模型生成 JSON Schema；`writeOnly` 只标字符串或可空字符串，不要在任何层级的默认值、描述、示例或日志里放凭据。宿主隐藏管理端密钥，调用时 `ctx.config` 和 `ctx.instance_config` 是包含实际值的模型实例。
 
-方法的 `ctx` 类型为 `pushikoo_sdk.context.CallContext[Config, Instance]`。可读 `ctx.call_id`、`ctx.instance_id`、`ctx.deadline`、`ctx.proxy`（协议名到代理地址的字典或 None）、`ctx.public_ui_url`、`ctx.host`（能力表）、`ctx.files`。`ctx.plugin_dir` 是 `<根>/plugin`；`ctx.instance_dir` 是 `<根>/instances/<实例 ID 的 SHA-256>`，首次访问创建。迁移微博登录态时把 `.playwright/` 复制到插件级目录。页面可用 `pushikoo_sdk.context.data_dir(request.app.state.data_root, instance_id=None)` 取同一个目录。
+方法的 `ctx` 类型为 `pushikoo_sdk.context.CallContext[Config, Instance]`。可读 `ctx.call_id`、`ctx.instance_id`、`ctx.deadline`、`ctx.timezone`（主程序选择的 IANA 时区）、`ctx.proxy`（协议名到代理地址的字典或 None）、`ctx.public_ui_url`、`ctx.host`（能力表）、`ctx.files`。`ctx.plugin_dir` 是 `<根>/plugin`；`ctx.instance_dir` 是 `<根>/instances/<实例 ID 的 SHA-256>`，首次访问创建。迁移微博登录态时把 `.playwright/` 复制到插件级目录。页面可用 `pushikoo_sdk.context.data_dir(request.app.state.data_root, instance_id=None)` 取同一个目录。
 
 ### 配置版本和迁移
 
@@ -245,10 +248,10 @@ public = ctx.public_url(uri)  # 可能是 None；绝不能向公网转发会话 
 
 从 `pushikoo_sdk.markdown` 导入：
 
-- `escape(text)` 转义原始文字；`map_text(body, fn)` 对每个解码后的文字节点调用函数，自动转义写回。会处理链接标签，跳过目标、图片和代码。不要在回调里再次转义。
-- `to_text(body)` 取纯文字（含图片说明）；`split_images(body)` 按顺序返回 `Text(text)` 和 `Image(src, alt)`，保留重复图片。
+- `escape(text)` 转义原始文字，并把每个原始换行编码为字面换行，以便连续空行和带空格的空行逐字往返；`escape_preserving_lines(text)` 是强调这一用途的兼容别名。`map_text(body, fn)` 对每个解码后的文字节点调用函数，自动转义写回。会处理链接标签，跳过目标、图片和代码。不要在回调里再次转义。
+- `to_text(body)` 取纯文字（含图片说明），段落之间保留一个空行、硬换行和结尾换行原样保留、`hr` 输出 `---`；`split_images(body)` 按顺序返回 `Text(text)` 和 `Image(src, alt)`，保留重复图片。
 - `to_html(body, resolve=...)` 将原始 HTML 作为文字，检查目标协议。可选回调把文件 URI 换成邮件 `cid:` 等地址。
-- `format_message(message)` 拼上标题、作者、带偏移的时间和原文链接；例如 `format_message(message, header=lambda m: '', footer=lambda m: '完')` 覆盖 Markdown 头尾。
+- `format_message(message, timezone=...)` 按旧 Template.v1 顺序拼接：可选标题、正文及原图顺序、作者/`%H:%M` 本地时间/非空 `details`（以 ` · ` 连接）、逐行裸原文链接；例如 `format_message(message, header=lambda m: '', footer=lambda m: '完')` 可覆盖 Markdown 头尾。pusher 默认传入 `ctx.timezone`。
 - 宿主复用 P1 的 `parser(inspect=True)`、`walk`、`references`、`rewrite`、`serialize`、`format_once(source, download=..., allowed=..., strict=False)`。下载回调同步返回 UUID 或 None；可先异步收集下载结果再查表。宽松解析器只用于检查目标，不能输出 HTML。授权、网络安全、告警、最终引用复查属于宿主。
 
 ## 测试
@@ -286,7 +289,7 @@ RUN SETUPTOOLS_SCM_PRETEND_VERSION="$PLUGIN_VERSION" pip install --no-cache-dir 
 CMD ["uvicorn", "my_plugin.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-基础镜像包含 SDK、服务依赖和 pip，工作目录 `/plugin`。插件包声明兼容版本 `pushikoo-sdk[server]>=0.2,<0.3`；不要覆盖镜像内 Playwright 版本。用 `.dockerignore` 排除 `.git`、`.env*`、`.venv`、私有测试配置、数据和登录态。
+基础镜像包含 SDK、服务依赖和 pip，工作目录 `/plugin`。插件包声明兼容版本 `pushikoo-sdk[server]>=0.3,<0.4`；不要覆盖镜像内 Playwright 版本。用 `.dockerignore` 排除 `.git`、`.env*`、`.venv`、私有测试配置、数据和登录态。
 
 插件仓库的 `.github/workflows/image.yml`：
 
@@ -301,7 +304,7 @@ permissions:
   packages: write
 jobs:
   image:
-    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.2.0
+    uses: Pushikoo/pushikoo-sdk-python/.github/workflows/plugin-image.yml@v0.3.0
     with:
       allow-push: true
       test-compose: ci/compose.yaml
@@ -329,8 +332,8 @@ uv run pytest -q
 uv run python tests/markdown-tests/run.py
 uv run scripts/conformance.py /path/to/Pushikoo/protocol
 uv build
-docker build --target standard --build-arg SDK_VERSION=0.2.0 -t plugin-base:py3.12 .
-docker build --target playwright --build-arg SDK_VERSION=0.2.0 -t plugin-base:py3.12-playwright .
+docker build --target standard --build-arg SDK_VERSION=0.3.0 -t plugin-base:py3.12 .
+docker build --target playwright --build-arg SDK_VERSION=0.3.0 -t plugin-base:py3.12-playwright .
 ```
 
 协议来源见 `protocol/REVISION`。升级时同步两个 YAML、测试 JSON、两个 workflow 中固定的上游提交和来源说明，运行 `uv run scripts/generate.py` 并复查差异。生成器只处理当前协议的 OpenAPI 子集。CI 对照固定上游逐文件比较，使用独立锁文件运行官方一致性工具。发布 `vX.Y.Z` tag 后 `package.yml` 用 hatch-vcs 生成版本，PyPI Trusted Publishing（无 environment）与两个 GHCR 基础镜像独立发布。

@@ -123,6 +123,7 @@ class PluginClient:
             "deadline": (datetime.now(UTC) + timedelta(seconds=60)).isoformat(),
             "proxy": None,
             "public_ui_url": None,
+            "timezone": "UTC",
             "config": {},
             "instance_config": {},
             "files": {},

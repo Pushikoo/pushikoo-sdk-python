@@ -44,11 +44,20 @@ def test_map():
         r"\**",
         "- [x] box",
         "~strike~",
+        "trailing  \nspace",
+        "tab\t\nnext",
     ],
 )
 def test_escape(raw):
     assert md.to_text(md.escape(raw)) == raw
     assert md.to_text(md.map_text("x", lambda _: raw)) == raw
+
+
+def test_escape_preserving_lines():
+    raw = "first  \n\n\n second\t\nlast"
+    escaped = md.escape_preserving_lines(raw)
+    assert md.to_text(escaped) == raw
+    assert md.to_text(md.format_once(escaped)) == raw
 
 
 def test_html_files():
@@ -69,17 +78,58 @@ def test_html_files():
     ]
 
 
+def test_plain_text_layout():
+    assert md.to_text("first\n\nsecond") == "first\n\nsecond"
+    assert md.to_text("first  \nsecond") == "first\nsecond"
+    assert md.to_text("first\n\n---\n\nsecond") == "first\n\n---\n\nsecond"
+    assert md.split_images("a\n\n![x](https://i)\n\nb") == [
+        md.Text("a\n\n"),
+        md.Image("https://i", "x"),
+        md.Text("\n\nb"),
+    ]
+
+
 def test_template():
     m = Message(
         source_id="1",
-        ts="2026-12-21T20:00:00+08:00",
+        ts="2026-12-21T12:00:00Z",
         title="*Hey*",
         body="Hi",
         author={"name": "Sam"},
+        details=["Shanghai", ""],
         urls=["https://example.com"],
     )
-    assert (
-        md.to_text(md.format_message(m))
-        == "*Hey*\nSam · 12-21 20:00 +0800\nHi\n原文：https://example.com"
+    assert md.to_text(md.format_message(m, timezone="Asia/Shanghai")) == (
+        "*Hey*\n\nHi\n\nSam · 20:00 · Shanghai\nhttps://example.com"
     )
     assert md.format_message(m, header=lambda m: "", footer=lambda m: "") == "Hi"
+
+
+def test_template_v1_golden_tail():
+    message = Message(
+        source_id="Rwx4newQF",
+        ts="2026-12-18T10:00:01Z",
+        body="正文  \n![图片](https://example.com/image.png)",
+        author={"name": "明日方舟朝陇山"},
+        details=["上海"],
+        urls=["https://weibo.com/6441489862/Rwx4newQF"],
+    )
+    assert md.split_images(md.format_message(message, timezone="Asia/Shanghai"))[
+        -1
+    ] == md.Text(
+        "\n明日方舟朝陇山 · 18:00 · 上海\nhttps://weibo.com/6441489862/Rwx4newQF"
+    )
+
+
+def test_template_after_trailing_image():
+    m = Message(
+        source_id="1",
+        ts="2026-12-21T12:00:00Z",
+        body="text\n\n![alt](https://example.com/image.png)",
+        author={"name": "Sam"},
+    )
+    assert md.split_images(md.format_message(m, timezone="Asia/Shanghai")) == [
+        md.Text("text\n\n"),
+        md.Image("https://example.com/image.png", "alt"),
+        md.Text("\nSam · 20:00"),
+    ]

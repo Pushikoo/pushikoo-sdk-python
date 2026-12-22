@@ -18,6 +18,7 @@ dependencies = [
     "mdit-py-plugins==0.8.0",
     "mdformat==1.0.0",
     "mdformat-gfm==1.0.0",
+    "tzdata>=2025.2",
 ]
 
 [project.optional-dependencies]

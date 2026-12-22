@@ -248,7 +248,7 @@ components:
         default_timeout_seconds: {type: number, exclusiveMinimum: 0}
     Context:
       type: object
-      required: [call_id, deadline, instance_id, config, instance_config, proxy, public_ui_url]
+      required: [call_id, deadline, instance_id, config, instance_config, proxy, public_ui_url, timezone]
       properties:
         call_id:
           $ref: '#/components/schemas/Identifier'
@@ -264,6 +264,10 @@ components:
         public_ui_url:
           $ref: '#/components/schemas/OptionalUrl'
           description: Externally visible plugin page base with trailing slash, or null
+        timezone:
+          type: string
+          minLength: 1
+          description: IANA time zone selected by the host, used for user-visible local times
         files:
           type: object
           description: Every file in this input message, keyed by UUID; empty object if none
@@ -304,6 +308,11 @@ components:
           properties:
             id: {type: [string, 'null']}
             name: {type: [string, 'null']}
+        details:
+          type: array
+          description: Display-only strings in order, corresponding to legacy extra_detail
+          items: {type: string}
+          default: []
         urls:
           type: array
           description: Original links, primary first

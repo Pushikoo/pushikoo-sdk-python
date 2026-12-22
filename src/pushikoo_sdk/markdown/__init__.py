@@ -7,7 +7,9 @@ import re
 import string
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import tzinfo
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from ..models import Message
 from .dialect import parser, references, walk
@@ -17,6 +19,7 @@ __all__ = [
     "Image",
     "Text",
     "escape",
+    "escape_preserving_lines",
     "format_once",
     "format_message",
     "map_text",
@@ -34,9 +37,20 @@ __all__ = [
 
 
 def escape(value: str) -> str:
-    """Quote untrusted text, including punctuation at block boundaries."""
+    """Quote untrusted literal text, preserving whitespace and line breaks."""
     quoted = re.sub("[" + re.escape(string.punctuation) + "]", r"\\\g<0>", value)
-    return re.sub(r"(?m)^[ \t]", lambda m: f"&#{ord(m[0])};", quoted)
+    quoted = re.sub(r"(?m)^[ \t]", lambda m: f"&#{ord(m[0])};", quoted)
+    quoted = re.sub(
+        r"(?m)[ \t]+(?=\r?$)",
+        lambda m: "".join(f"&#{ord(char)};" for char in m[0]),
+        quoted,
+    )
+    return quoted.replace("\r", "&#13;").replace("\n", "&#10;")
+
+
+def escape_preserving_lines(value: str) -> str:
+    """Compatibility alias for escape(), which preserves every line break."""
+    return escape(value)
 
 
 def map_text(source: str, transform: Callable[[str], str]) -> str:
@@ -95,40 +109,60 @@ def split_images(source: str) -> list[Text | Image]:
     """Plain text and images in document order, retaining repeated images."""
     parts = []
     buffer = []
+    pending_newlines = 0
 
     def flush():
         if buffer:
             parts.append(Text("".join(buffer)))
             buffer.clear()
 
-    def newline():
-        if buffer and not buffer[-1].endswith("\n"):
-            buffer.append("\n")
+    def boundary(count: int):
+        nonlocal pending_newlines
+        pending_newlines = max(pending_newlines, count)
+
+    def begin_content():
+        nonlocal pending_newlines
+        if pending_newlines and (parts or buffer):
+            current = "".join(buffer)
+            trailing = len(current) - len(current.rstrip("\n"))
+            if trailing < pending_newlines:
+                buffer.append("\n" * (pending_newlines - trailing))
+        pending_newlines = 0
+
+    def append_text(value: str):
+        if value:
+            begin_content()
+            buffer.append(value)
 
     for block in rewrite(parser().parse(source), None, False):
         if block.type == "inline":
             for item in block.children or ():
                 match item.type:
                     case "image":
+                        begin_content()
                         flush()
                         parts.append(Image(item.attrs["src"], label(item)))
                     case "text" | "code_inline":
-                        buffer.append(item.content)
+                        append_text(item.content)
                     case "softbreak" | "hardbreak":
-                        buffer.append("\n")
+                        append_text("\n")
                     case "html_inline":
-                        buffer.append("[x]" if "checked=" in item.content else "[ ]")
+                        append_text("[x]" if "checked=" in item.content else "[ ]")
         elif block.type in ("fence", "code_block"):
-            buffer.append(block.content)
-        elif block.type in ("paragraph_close", "heading_close", "tr_close", "hr"):
-            newline()
+            append_text(block.content)
+            boundary(2)
+        elif block.type == "paragraph_close":
+            boundary(1 if block.hidden else 2)
+        elif block.type == "heading_close":
+            boundary(2)
+        elif block.type == "hr":
+            append_text("---")
+            boundary(2)
+        elif block.type == "tr_close":
+            boundary(1)
         elif block.type in ("th_close", "td_close"):
-            buffer.append("\t")
+            append_text("\t")
     flush()
-    if parts and isinstance(parts[-1], Text):
-        tail = parts.pop().text.rstrip("\n")
-        if tail:
-            parts.append(Text(tail))
     return parts
 
 
@@ -139,26 +173,39 @@ def to_text(source: str) -> str:
 
 
 def default_header(message: Message) -> str:
-    title = "# " + escape(message.title) + "\n\n" if message.title else ""
+    return escape(message.title) if message.title else ""
+
+
+def default_footer(message: Message, *, timezone: str | tzinfo | None = None) -> str:
+    zone = ZoneInfo(timezone) if isinstance(timezone, str) else timezone
+    if zone is None:
+        zone = message.ts.tzinfo
     author = message.author.name if message.author else None
-    return (
-        title
-        + (escape(author) + " · " if author else "")
-        + message.ts.strftime("%m-%d %H:%M %z")
-    )
-
-
-def default_footer(message: Message) -> str:
-    return "\n".join("原文：" + escape(url) for url in message.urls)
+    metadata = [author, message.ts.astimezone(zone).strftime("%H:%M"), *message.details]
+    lines = [" · ".join(escape(value) for value in metadata if value)]
+    lines.extend(escape(url) for url in message.urls if url)
+    return "  \n".join(lines)
 
 
 def format_message(
     message: Message,
     *,
-    header: Callable[[Message], str] = default_header,
-    footer: Callable[[Message], str] = default_footer,
+    timezone: str | tzinfo | None = None,
+    header: Callable[[Message], str] | None = None,
+    footer: Callable[[Message], str] | None = None,
 ) -> str:
-    """Return Markdown without changing the input. Callbacks return Markdown too."""
-    return "\n\n".join(
-        part for part in (header(message), message.body, footer(message)) if part
+    """Render the Template.v1 order without changing the input message."""
+    rendered_header = default_header(message) if header is None else header(message)
+    rendered_footer = (
+        default_footer(message, timezone=timezone)
+        if footer is None
+        else footer(message)
     )
+    result = "\n\n".join(part for part in (rendered_header, message.body) if part)
+    if rendered_footer:
+        body_parts = split_images(message.body)
+        separator = (
+            "  \n" if body_parts and isinstance(body_parts[-1], Image) else "\n\n"
+        )
+        result = result + separator + rendered_footer if result else rendered_footer
+    return result

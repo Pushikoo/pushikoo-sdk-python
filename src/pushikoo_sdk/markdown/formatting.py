@@ -67,6 +67,11 @@ def rewrite_inline(tokens, download, strict):
     output = []
     depth = 0
     for token in tokens:
+        if token.type == "text" and any(char in token.content for char in "\r\n\t"):
+            # Numeric entities used by escape() decode before rendering. Keep
+            # literal line breaks and their boundary whitespace through
+            # format_once.
+            token.meta["literal"] = True
         if token.type == "link_open":
             depth += 1
         elif token.type == "link_close":

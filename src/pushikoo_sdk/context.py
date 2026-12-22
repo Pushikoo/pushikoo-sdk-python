@@ -62,6 +62,10 @@ class CallContext[C: BaseModel, I: BaseModel]:
         return self.raw.public_ui_url
 
     @property
+    def timezone(self):
+        return self.raw.timezone
+
+    @property
     def files(self):
         return self.raw.files or {}
 
