@@ -1,6 +1,6 @@
 # Pushikoo Python SDK
 
-Python 3.12 · [HTTP 协议 1.0.0](https://github.com/Pushikoo/Pushikoo/tree/4037be902dde6b71323d1153aa4bf0f7d9a4f5a5/protocol) · AGPL-3.0-only（[来源和测试数据许可](NOTICE.md)）
+Python 3.12 · [HTTP 协议 1.1.0](https://github.com/Pushikoo/Pushikoo/tree/9dda19bb0617f8136e68fb3b0b9c7d2473c74cc6/protocol) · AGPL-3.0-only（[来源和测试数据许可](NOTICE.md)）
 
 插件是独立 HTTP 服务，一份镜像、一个进程、一个角色。插件作者实现业务方法，不需要实现注册、鉴权或心跳。主程序可单独安装 Markdown 和协议模型，无需 FastAPI。
 
@@ -11,7 +11,7 @@ uv add 'pushikoo-sdk[server]==0.3.0'  # 插件；含 FastAPI、uvicorn、httpx
 
 ## 协议版本与可选特性
 
-SDK **0.3.0** 实现 HTTP 协议 **1.0.0**，可从 `pushikoo_sdk.PROTOCOL_VERSION` 读取。协议版本、宿主软件版本、插件包版本和配置版本相互独立。注册请求和响应的 `host` 能力表都必须带完整的 `protocol_version` 字符串，不再发送或接受仅有整数 `protocol` 的旧注册格式。请配套升级宿主与插件；换 workflow 引用不能替代升级运行时依赖。
+SDK 当前源码实现 HTTP 协议 **1.1.0**，可从 `pushikoo_sdk.PROTOCOL_VERSION` 读取。协议版本、宿主软件版本、插件包版本和配置版本相互独立。注册请求和响应的 `host` 能力表都必须带完整的 `protocol_version` 字符串，不再发送或接受仅有整数 `protocol` 的旧注册格式。请配套升级宿主与插件；换 workflow 引用不能替代升级运行时依赖。
 
 - MAJOR：不兼容变更。注册只比较 MAJOR；不匹配时不建立会话，SDK 标记不兼容并每 5 分钟重试。
 - MINOR：向后兼容的增量。相同 MAJOR 时，新旧 MINOR 均可注册。判断宿主特性时优先读对应能力字段；没有独立能力字段才按引入它的 MINOR 判断。
@@ -130,13 +130,43 @@ SDK 不替 pusher 渲染或发送消息。插件在 `push(ctx, message)` 中自�
 
 ```python
 from typing import Annotated
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 Credential = Annotated[str, Field(json_schema_extra={"writeOnly": True})]
 
 
 class Account(BaseModel):
-    password: Credential
+    model_config = ConfigDict(
+        json_schema_extra={
+            "x-i18n": {
+                "zh": {"title": "账户", "description": "服务账户登录信息"},
+                "en": {"title": "Account", "description": "Service account login"},
+                "ja": {
+                    "title": "アカウント",
+                    "description": "サービスアカウントのログイン情報",
+                },
+            }
+        }
+    )
+
+    password: str = Field(
+        title="Password",
+        description="Service account password",
+        json_schema_extra={
+            "writeOnly": True,
+            "x-i18n": {
+                "zh": {"title": "密码", "description": "填写服务账户密码"},
+                "en": {
+                    "title": "Password",
+                    "description": "Enter the service account password",
+                },
+                "ja": {
+                    "title": "パスワード",
+                    "description": "サービスアカウントのパスワードを入力",
+                },
+            },
+        },
+    )
 
 
 class Config(BaseModel):
@@ -154,6 +184,8 @@ Posts.default_timeout_seconds = 120
 ```
 
 省略任一模型时对应配置默认为空对象。SDK 从模型生成 JSON Schema；`writeOnly` 只标字符串或可空字符串，不要在任何层级的默认值、描述、示例或日志里放凭据。宿主隐藏管理端密钥，调用时 `ctx.config` 和 `ctx.instance_config` 是包含实际值的模型实例。
+
+字段或模型可通过 `json_schema_extra` 添加协议 1.1.0 的 `x-i18n` 显示文案，如上例。每种语言只写非空的 `title` 和 `description`；界面按完整语言标签、主语言、原文逐字段回退。该注解不改变配置结构或校验，也不需要增加 `CONFIG_VERSION`。密钥字段必须把 `writeOnly` 与 `x-i18n` 保留在同一份最终 Schema 中；不要在译文里写入密钥值。
 
 方法的 `ctx` 类型为 `pushikoo_sdk.context.CallContext[Config, Instance]`。可读 `ctx.call_id`、`ctx.instance_id`、`ctx.deadline`、`ctx.timezone`（主程序选择的 IANA 时区）、`ctx.proxy`（协议名到代理地址的字典或 None）、`ctx.public_ui_url`、`ctx.host`（能力表）、`ctx.files`。`ctx.plugin_dir` 是 `<根>/plugin`；`ctx.instance_dir` 是 `<根>/instances/<实例 ID 的 SHA-256>`，首次访问创建。迁移微博登录态时把 `.playwright/` 复制到插件级目录。页面可用 `pushikoo_sdk.context.data_dir(request.app.state.data_root, instance_id=None)` 取同一个目录。
 

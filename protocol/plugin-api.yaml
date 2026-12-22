@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Pushikoo plugin API
-  version: 1.0.0
+  version: 1.1.0
   license: {name: AGPL-3.0-only, url: https://www.gnu.org/licenses/agpl-3.0.html}
   description: |
-    Protocol 1.0.0. Every plugin serves manifest, health, config migration and one role.
+    Protocol 1.1.0. Every plugin serves manifest, health, config migration and one role.
     Authenticate every call with the session from registration. Ignore unknown object fields.
     On 401 the host marks this plugin unknown until registration. The host serializes calls
     per instance (one lock spans list and fetch). See markdown.md for pushikoo-md-1.
@@ -231,7 +231,12 @@ components:
       description: |
         JSON Schema Draft 2020-12 for an object. writeOnly applies to string credentials
         including nested object members and dictionary values. The host validates configs
-        against these schemas, not against the protocol's unknown-field rule.
+        against these schemas, not against the protocol's unknown-field rule. Any subschema
+        may carry an x-i18n display annotation keyed by BCP 47 language tags. Each language
+        value may contain only non-empty string title and description fields. Consumers
+        resolve each field independently by exact tag, primary language, then the original
+        title or description. x-i18n never participates in validation or config versioning,
+        and must not contain credentials.
     Manifest:
       type: object
       required: [name, version, role, config_version, config_schema, instance_config_schema, ui, default_timeout_seconds]

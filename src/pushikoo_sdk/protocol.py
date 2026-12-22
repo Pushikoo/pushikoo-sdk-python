@@ -4,7 +4,7 @@ from typing import Final
 
 from semver import Version
 
-PROTOCOL_VERSION: Final = "1.0.0"
+PROTOCOL_VERSION: Final = "1.1.0"
 
 
 def compatible(version: str, *, local: str = PROTOCOL_VERSION) -> bool:

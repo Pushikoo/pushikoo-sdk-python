@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Pushikoo host API
-  version: 1.0.0
+  version: 1.1.0
   license: {name: AGPL-3.0-only, url: https://www.gnu.org/licenses/agpl-3.0.html}
   description: |
-    Internal host endpoints for plugins. Protocol 1.0.0 is negotiated once by registration,
+    Internal host endpoints for plugins. Protocol 1.1.0 is negotiated once by registration,
     then bound to the session. Ignore unknown fields. The host generates alerts from
     errors such as action_required; there is no plugin alert submission endpoint.
 servers:
@@ -43,7 +43,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Incompatible'}
-              example: {code: protocol_incompatible, message: Protocol mismatch, protocol_version: '1.0.0', retryable: false}
+              example: {code: protocol_incompatible, message: Protocol mismatch, protocol_version: '1.1.0', retryable: false}
         default: {$ref: '#/components/responses/Failure'}
   /host/heartbeat:
     post:
@@ -144,7 +144,7 @@ components:
       type: string
       description: Full SemVer 2.0 string. Ignore unknown fields; gate new features by capabilities or peer MINOR.
       pattern: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$'
-      examples: ['1.0.0']
+      examples: ['1.1.0']
     Registration:
       type: object
       required: [join_secret, protocol_version, nonce, url, manifest]

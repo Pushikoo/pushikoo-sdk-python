@@ -4,7 +4,7 @@ from threading import get_ident
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from pushikoo_sdk import (
     ActionRequired,
@@ -21,14 +21,68 @@ from pushikoo_sdk.testing import plugin_client
 
 
 class Account(BaseModel):
-    password: str | None = Field(None, json_schema_extra={"writeOnly": True})
+    model_config = ConfigDict(
+        json_schema_extra={
+            "x-i18n": {
+                "zh": {"title": "账户", "description": "账户凭据"},
+                "en": {"title": "Account", "description": "Account credentials"},
+                "ja": {"title": "アカウント", "description": "アカウント認証情報"},
+            }
+        }
+    )
+
+    password: str | None = Field(
+        None,
+        json_schema_extra={
+            "writeOnly": True,
+            "x-i18n": {
+                "zh": {"title": "密码", "description": "账户密码"},
+                "en": {"title": "Password", "description": "Account password"},
+                "ja": {"title": "パスワード", "description": "アカウントのパスワード"},
+            },
+        },
+    )
 
 
 class Config(BaseModel):
-    accounts: dict[str, Account]
-    tokens: dict[str, Annotated[str, Field(json_schema_extra={"writeOnly": True})]] = (
-        Field(default_factory=dict)
+    model_config = ConfigDict(
+        json_schema_extra={
+            "x-i18n": {
+                "zh": {"title": "配置", "description": "插件配置"},
+                "en": {"title": "Configuration", "description": "Plugin configuration"},
+                "ja": {"title": "設定", "description": "プラグイン設定"},
+            }
+        }
     )
+
+    accounts: dict[str, Account] = Field(
+        json_schema_extra={
+            "x-i18n": {
+                "zh": {"title": "账户", "description": "按名称保存的账户"},
+                "en": {"title": "Accounts", "description": "Accounts stored by name"},
+                "ja": {
+                    "title": "アカウント",
+                    "description": "名前別に保存したアカウント",
+                },
+            }
+        }
+    )
+    tokens: dict[
+        str,
+        Annotated[
+            str,
+            Field(
+                json_schema_extra={
+                    "writeOnly": True,
+                    "x-i18n": {
+                        "zh": {"title": "令牌", "description": "访问令牌"},
+                        "en": {"title": "Token", "description": "Access token"},
+                        "ja": {"title": "トークン", "description": "アクセストークン"},
+                    },
+                }
+            ),
+        ],
+    ] = Field(default_factory=dict)
 
 
 class Demo(Getter):
@@ -76,6 +130,21 @@ CTX = {
     "instance_config": {"password": "other"},
     "instance_id": "../../outside",
 }
+
+
+def test_schema_preserves_i18n_and_secret_metadata():
+    manifest = Demo().manifest().model_dump(mode="json")
+    config = manifest["config_schema"]
+    account = config["$defs"]["Account"]
+    password = account["properties"]["password"]
+    token = config["properties"]["tokens"]["additionalProperties"]
+    assert set(config["x-i18n"]) == {"zh", "en", "ja"}
+    assert set(account["x-i18n"]) == {"zh", "en", "ja"}
+    assert set(config["properties"]["accounts"]["x-i18n"]) == {"zh", "en", "ja"}
+    for secret in (password, token):
+        assert secret["writeOnly"] is True
+        assert set(secret["x-i18n"]) == {"zh", "en", "ja"}
+        assert "default" not in secret and "examples" not in secret
 
 
 async def test_auth_and_ui():

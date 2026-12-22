@@ -102,7 +102,7 @@ async def test_protocol_version_in_registration_and_context(version, minor):
     async with plugin_client(Probe(), host=fake) as test:
         (request,) = fake.registrations
         assert "protocol" not in request.model_dump()
-        assert request.protocol_version == PROTOCOL_VERSION == "1.0.0"
+        assert request.protocol_version == PROTOCOL_VERSION == "1.1.0"
         assert not test.app.state.host.incompatible
         assert (await test.call("/getter/list")).json() == []
 

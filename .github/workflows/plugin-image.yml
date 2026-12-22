@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Pushikoo/Pushikoo
-          ref: 4037be902dde6b71323d1153aa4bf0f7d9a4f5a5
+          ref: 9dda19bb0617f8136e68fb3b0b9c7d2473c74cc6
           sparse-checkout: protocol
           path: .upstream
           persist-credentials: false
