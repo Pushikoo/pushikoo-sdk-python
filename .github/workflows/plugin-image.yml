@@ -1,4 +1,4 @@
-name: Build, check and publish a plugin
+name: Build, check and release a plugin
 on:
   workflow_call:
     inputs:
@@ -14,26 +14,20 @@ on:
         description: Repository-relative JSON fixture (exclusive with the fixture secret)
         type: string
         default: ''
-      publish:
-        description: Publish after passing conformance (rewrite branch or v* tag pushes)
-        type: boolean
-        default: true
     secrets:
       fixture:
         description: JSON test configuration passed only to the checker
         required: false
-permissions:
-  contents: read
-  packages: write
 jobs:
   plugin:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 30
     concurrency:
       group: plugin-image-${{ github.repository }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.ref == 'refs/heads/rewrite' }}
-    env:
-      PUBLISH: ${{ inputs.publish && github.event_name == 'push' && (github.ref == 'refs/heads/rewrite' || startsWith(github.ref, 'refs/tags/v')) }}
+      cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,9 +36,8 @@ jobs:
       - name: Build caller image
         run: |
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-          short="${GITHUB_SHA:0:7}"
-          image="$repo:sha-$short"
-          version="0.0.0+rewrite.g$short"
+          version="0.0.0+g${GITHUB_SHA:0:7}"
+          image="$repo:check"
           if [[ $GITHUB_REF == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
             image="$repo:$version"
@@ -54,7 +47,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Pushikoo/Pushikoo
-          ref: 9dda19bb0617f8136e68fb3b0b9c7d2473c74cc6
+          ref: 706245ab5f5fb592d451b089cc1c30bbfbd8face
           sparse-checkout: protocol
           path: .upstream
           persist-credentials: false
@@ -132,28 +125,31 @@ jobs:
             "${mounts[@]}" checker "$PUSHIKOO_PLUGIN_URL" \
             --bind 0.0.0.0 --host-url "$PUSHIKOO_URL" "${args[@]}"
       - uses: docker/login-action@v4
-        if: env.PUBLISH == 'true'
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish checked image
-        if: env.PUBLISH == 'true'
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           # GHCR can leave a new package with an untagged child manifest
           # and deny the first index push. Retry only the checked local image.
-          push_image() {
-            local delay
-            for delay in 5 15 30; do
-              if docker push "$1"; then return 0; fi
-              echo "::warning::Push of $1 failed; retrying in ${delay}s"
-              sleep "$delay"
-            done
-            docker push "$1"
-          }
-          push_image "$IMAGE"
-          if [[ $GITHUB_REF == refs/heads/rewrite ]]; then
-            alias="${IMAGE%:*}:rewrite"
-            docker tag "$IMAGE" "$alias"
-            push_image "$alias"
-          fi
+          for delay in 5 15 30; do
+            if docker push "$IMAGE"; then exit 0; fi
+            echo "::warning::Push of $IMAGE failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          docker push "$IMAGE"
+  release:
+    needs: plugin
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes

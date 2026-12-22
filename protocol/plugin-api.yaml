@@ -172,7 +172,7 @@ components:
     Failure:
       description: |
         Whole-call failure (4xx or 5xx).
-        HTTP 503 仅表示插件正在 drain（错误码 `draining`）；是否重试以错误体中的 `code` 和 `retryable` 为准，不能只根据 HTTP 状态码判断。SDK 的映射：可重试错误 502、不可重试 400、鉴权 401。
+        HTTP 503 only means the plugin is draining (code `draining`). Decide on retries from `code` and `retryable` in the body, never from the HTTP status alone. The SDK maps retryable errors to 502, non-retryable errors to 400 and authentication failures to 401.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
@@ -217,15 +217,15 @@ components:
         code:
           type: string
           minLength: 1
-          description: Open set. action_required requests human intervention; the host emits an alert even without a URL.
+          description: Open set. action_required requests human intervention; the host emits an alert even without a URL. A pusher that cannot confirm delivery returns push_uncertain; the host never retries it automatically.
         message: {type: string, minLength: 1, description: Human-readable explanation without credentials}
         retryable: {type: boolean, description: Only true permits automated retry subject to host policy}
         action_url:
           $ref: '#/components/schemas/OptionalUrl'
           description: For action_required, optional public UI link; omit or use null when unavailable.
       examples:
-        - {code: action_required, message: Login expired, retryable: false, action_url: null}
-        - {code: action_required, message: Login expired, retryable: false, action_url: 'https://pushikoo.example.org/plugins/pushikoo-weibo-getter/ui/login'}
+        - {code: action_required, message: Login expired, retryable: true, action_url: null}
+        - {code: action_required, message: Login expired, retryable: true, action_url: 'https://pushikoo.example.org/plugins/pushikoo-weibo-getter/ui/login'}
     ConfigSchema:
       type: object
       description: |

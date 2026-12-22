@@ -158,7 +158,7 @@ def serialize(tokens, env=None):
 
 
 def format_once(source: str, *, download=None, allowed=(), strict=False) -> str:
-    """P1 format pass. In policy mode the caller supplies a safe downloader."""
+    """One normalization pass. In policy mode the caller supplies a safe downloader."""
     env = {}
     tokens = parser(inspect=download is not None).parse(source, env)
     if download is not None:

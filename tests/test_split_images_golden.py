@@ -7,7 +7,7 @@ def image(file_id: str) -> Image:
     return Image(f"https://pushikoo.evative7.host/file/{file_id}", "")
 
 
-# Real flowitem.content bodies from the read-only P8 copy. The legacy template
+# Real flowitem.content bodies from the read-only 0.x database copy. The legacy template
 # tail (author/time/region/source URL) is deliberately excluded. Copied from
 # pushikoo-pusher-onebot b643acf.
 GOLDEN = {
