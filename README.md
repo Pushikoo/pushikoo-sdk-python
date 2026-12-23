@@ -289,13 +289,17 @@ See [examples/](examples) for complete plugins.
 
 ```dockerfile
 FROM ghcr.io/pushikoo/plugin-base:py3.12
-COPY . .
+COPY pyproject.toml uv.lock README.md LICENSE ./
+RUN --mount=from=ghcr.io/astral-sh/uv:0.13.8,source=/uv,target=/usr/local/bin/uv \
+    uv export --frozen --no-dev --no-emit-project --format requirements-txt -o /tmp/requirements.txt && \
+    pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+COPY src/ src/
 ARG PLUGIN_VERSION=0.0.0+local
-RUN SETUPTOOLS_SCM_PRETEND_VERSION="$PLUGIN_VERSION" pip install --no-cache-dir .
+RUN SETUPTOOLS_SCM_PRETEND_VERSION="$PLUGIN_VERSION" pip install --no-cache-dir --no-deps . && pip check
 CMD ["uvicorn", "my_plugin.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-The base image contains the SDK with server dependencies. `py3.12-playwright` adds Playwright, Chromium and libzbar; do not install another Playwright version on top. Exclude `.git`, `.env*`, virtual environments and private data in `.dockerignore`.
+Dependencies are installed exactly as in `uv.lock`; the CI runs `uv sync --locked`, so the lock must be current. The base image contains the SDK with server dependencies. `py3.12-playwright` adds Playwright, Chromium and libzbar; do not install another Playwright version on top. On that base, add `--no-emit-package playwright` to `uv export`; otherwise the locked Playwright replaces the one that matches the installed browser and every launch fails. Exclude `.git`, `.env*`, virtual environments and private data in `.dockerignore`, and do not exclude `uv.lock`.
 
 `.github/workflows/image.yml` in the plugin repository:
 
