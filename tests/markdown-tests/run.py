@@ -1,10 +1,13 @@
-"""Offline acceptance runner; only the seven documented serialization deltas are allowed."""
+"""Offline parser and serializer check; only the seven documented rendering deltas are allowed.
+
+profile.json covers host normalization and is run by the host.
+"""
 
 import json
 import re
 from pathlib import Path
 
-from pushikoo_sdk.markdown import format_once, parser, references
+from pushikoo_sdk.markdown import parser, serialize
 
 
 def read(file):
@@ -38,9 +41,8 @@ def official(group, cases):
             raw.append(number)
         if comparable(group, number, actual) != case["html"]:
             semantic.append(number)
-        # Syntax-only: official examples include relative URLs, not network inputs.
-        normalized = format_once(source)
-        if normalized != format_once(normalized):
+        normalized = serialize(md.parse(source))
+        if normalized != serialize(md.parse(normalized)):
             unstable.append(number)
     total = len(cases)
     for title, failures in [
@@ -53,46 +55,6 @@ def official(group, cases):
             f"{group} {title}: {passed}/{total} ({passed / total:.2%}), failures: {failures}"
         )
     return not semantic and not unstable
-
-
-def profile():
-    suite = read("profile.json")
-    allowed = set(suite["allowed"])
-    failures = []
-    for case in suite["cases"]:
-        uploaded = set()
-
-        def download(url, uploaded=uploaded):
-            result = suite["downloads"][url]
-            if result:
-                uploaded.add(result)
-            return result
-
-        try:
-            result = format_once(
-                case["markdown"],
-                download=download,
-                allowed=allowed,
-                strict=case.get("strict", False),
-            )
-        except ValueError:
-            if not case.get("reject"):
-                raise
-            continue
-        refs = references(
-            parser(inspect=True).parse(result), allowed | uploaded, normalized=True
-        )
-        second = format_once(result, download=download, allowed=refs)
-        if (
-            case.get("reject")
-            or parser().render(result) != case["html"]
-            or second != result
-        ):
-            failures.append(case["name"])
-            print(case["name"], ascii(result), ascii(parser().render(result)))
-    total = len(suite["cases"])
-    print(f"profile: {total - len(failures)}/{total}, failures: {failures}")
-    return not failures
 
 
 def main():
@@ -108,7 +70,6 @@ def main():
     }:
         raise ValueError(counts)
     results = [official(group, cases) for group, cases in groups.items()]
-    results.append(profile())
     return 0 if all(results) else 1
 
 

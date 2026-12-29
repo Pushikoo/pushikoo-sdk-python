@@ -62,7 +62,7 @@ app = create_app(Posts())
 
 ```python
 from pushikoo_sdk import Dropped, Processer, create_app
-from pushikoo_sdk.markdown import map_text
+from pushikoo_sdk.markdown import to_text
 
 
 class Filter(Processer):
@@ -70,9 +70,10 @@ class Filter(Processer):
     version = "0.1.0"
 
     def process(self, ctx, message):
-        if message.body == "DROP":
+        if "DROP" in to_text(message.body):
             return Dropped(reason="Matched the filter")
-        message.body = map_text(message.body, lambda s: s.replace("A", "B"))
+        if message.title:
+            message.title = message.title.replace("A", "B")
         return message
 
 
@@ -83,7 +84,7 @@ app = create_app(Filter())
 
 ```python
 from pushikoo_sdk import Pusher, create_app
-from pushikoo_sdk.markdown import format_message, to_text
+from pushikoo_sdk.markdown import to_text
 
 
 class Console(Pusher):
@@ -91,7 +92,7 @@ class Console(Pusher):
     version = "0.1.0"
 
     def push(self, ctx, message):
-        print(to_text(format_message(message, timezone=ctx.timezone)))
+        print("\n\n".join(filter(None, [message.title, to_text(message.body)])))
 
 
 app = create_app(Console())
@@ -248,18 +249,18 @@ The host serves `/ui/login` at `/plugins/<name>/ui/login` to signed-in users onl
 
 ## Markdown
 
-Bodies use [`pushikoo-md-1`](https://github.com/Pushikoo/Pushikoo/blob/main/protocol/markdown.md). `pushikoo_sdk.markdown` provides:
+Bodies use [`pushikoo-md-1`](https://github.com/Pushikoo/Pushikoo/blob/main/protocol/markdown.md), standard Markdown with no private conventions: a single line break is a soft break and renders as a space. `pushikoo_sdk.markdown` provides:
 
 | Function | Purpose |
 |---|---|
-| `escape(text)` | Make source text literal, including line breaks |
-| `map_text(body, fn)` | Apply a function to decoded text, including link labels but not targets, images or code |
-| `to_text(body)` | Plain text with image descriptions |
-| `split_images(body)` | Ordered list of `Text(text)` and `Image(src, alt)` |
-| `to_html(body, resolve=…)` | HTML with raw HTML escaped; `resolve` maps file URIs, e.g. to `cid:` |
-| `format_message(message, timezone=…)` | Default layout: title, body, `author · time · details`, source links. `header` and `footer` can be replaced |
+| `escape(text)` | Plain text to literal Markdown. A line break becomes a hard break, blank lines separate paragraphs; whitespace at line ends and repeated blank lines are dropped |
+| `to_text(body)` | Plain text with image descriptions. Soft break → space, hard break → newline, blocks separated by a blank line |
+| `split_images(body)` | The same text as an ordered list of `Text(text)` and `Image(src, alt)` |
+| `parser()`, `walk(tokens)` | The protocol's parser and a token iterator, for plugins that render the body themselves |
+| `serialize(tokens)` | Write parsed and edited tokens back as Markdown with the same meaning |
+| `references(tokens, allowed)` | Check file references and image targets |
 
-The host also uses `parser`, `walk`, `references`, `rewrite`, `serialize` and `format_once` for normalization. `parser(inspect=True)` keeps forbidden link targets visible for checking; never render its output.
+`parser(inspect=True)` keeps forbidden link targets visible for checking; never render its output. Layout of the final text (title, footer, line breaks of the target platform) is up to each pusher.
 
 ## Testing
 

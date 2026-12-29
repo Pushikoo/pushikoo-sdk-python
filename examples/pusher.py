@@ -1,5 +1,5 @@
 from pushikoo_sdk import Pusher, create_app
-from pushikoo_sdk.markdown import format_message, to_text
+from pushikoo_sdk.markdown import to_text
 
 
 class Example(Pusher):
@@ -9,7 +9,7 @@ class Example(Pusher):
     async def push(self, ctx, message):
         for key in ctx.files:
             await ctx.download("pushikoo://files/" + key)
-        print(to_text(format_message(message, timezone=ctx.timezone)))
+        print("\n\n".join(filter(None, [message.title, to_text(message.body)])))
 
 
 app = create_app(Example())

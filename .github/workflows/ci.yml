@@ -28,11 +28,11 @@ jobs:
         run: |
           uv venv /tmp/md
           uv pip install --python /tmp/md/bin/python dist/*.whl
-          /tmp/md/bin/python -c 'from pushikoo_sdk.markdown import to_html; print(to_html("**OK**"))'
+          /tmp/md/bin/python -c 'from pushikoo_sdk.markdown import serialize, to_text; print(to_text("**OK**"))'
       - uses: actions/checkout@v7
         with:
           repository: Pushikoo/Pushikoo
-          ref: 706245ab5f5fb592d451b089cc1c30bbfbd8face
+          ref: 3caa0ce8b2f125ea9e85309eeb712be4bf5a2d46
           sparse-checkout: protocol
           path: .upstream
           persist-credentials: false

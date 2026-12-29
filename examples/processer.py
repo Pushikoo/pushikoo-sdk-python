@@ -1,5 +1,5 @@
 from pushikoo_sdk import Dropped, Processer, create_app
-from pushikoo_sdk.markdown import map_text
+from pushikoo_sdk.markdown import to_text
 
 
 class Example(Processer):
@@ -7,11 +7,10 @@ class Example(Processer):
     version = "0.1.0"
 
     def process(self, ctx, message):
-        if message.body == "DROP":
+        if to_text(message.body) == "DROP":
             return Dropped(reason="Filtered")
-        message.body = map_text(
-            message.body, lambda text: text.replace("Example", "Hello")
-        )
+        if message.title:
+            message.title = message.title.replace("Example", "Hello")
         return message
 
 
